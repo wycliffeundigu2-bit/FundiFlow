@@ -733,7 +733,7 @@ async function refreshSubscriptionPage() {
         appendBillingCell(row, subscriptionDate(transaction.created_at));
         appendBillingCell(row, transaction.plan || 'Subscription');
         appendBillingCell(row, `KES ${Number(transaction.amount || 0).toLocaleString('en-KE')}`);
-        appendBillingCell(row, 'M-Pesa Express (sandbox)');
+        appendBillingCell(row, 'Pochi la Biashara');
         appendBillingCell(row, transaction.status || 'pending');
         appendBillingCell(
           row,
@@ -747,7 +747,7 @@ async function refreshSubscriptionPage() {
     }
 
     feedback.textContent =
-      'Sandbox only; local integration source is not deployed. A paid plan is shown only after callback verification and STK Push Query reconciliation.';
+      'Subscription payments are made through Pochi la Biashara. Your paid plan appears after your M-Pesa transaction reference is verified and approved by FundiFlow.';
     if (result.transactions.some(transaction => transaction.status === 'pending') &&
         currentPage === 'subscription' &&
         subscriptionStatusPolls < 30) {
