@@ -292,7 +292,7 @@ async function handleQuotationShareConfirm() {
     if (message) message.textContent = error.message || 'Could not publish the quotation.';
     modalRoot.querySelector('.quote-send-status')?.classList.add('is-error');
     button.disabled = false;
-    button.textContent = 'Try publishing again';
+    button.textContent = 'Publish to Customer Portal';
   }
 }
 

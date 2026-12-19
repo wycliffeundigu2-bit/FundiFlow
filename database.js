@@ -395,8 +395,10 @@ async function load(type) {
     portalUrl,
     unverifiedConfirmation
   }) {
+    // The currently deployed customer-portal Edge Function supports `create_link`.
+    // Keep quotation_id as supplemental context; older handlers safely ignore it.
     return invokeCustomerPortal({
-      action: 'create_quotation_link',
+      action: 'create_link',
       quotation_id: quotationId,
       customer_id: customerId,
       portal_url: portalUrl,
