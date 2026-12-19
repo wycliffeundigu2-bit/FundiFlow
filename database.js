@@ -254,7 +254,17 @@ async function load(type) {
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      const message = String(error.message || error.details || '');
+      const match = message.match(/FREE_LIMIT_REACHED:(customers|quotations|invoices|projects):?(\d+)?/i);
+      if (match) {
+        window.dispatchEvent(new CustomEvent('fundiflow:limit-reached', { detail: { feature: match[1].toLowerCase(), limit: Number(match[2] || 0) } }));
+        const limitError = new Error(`Your Free monthly ${match[1]} allowance has been reached.`);
+        limitError.code = 'FREE_LIMIT_REACHED';
+        throw limitError;
+      }
+      throw error;
+    }
     return config.fromRow(data);
   }
 
@@ -282,7 +292,17 @@ async function load(type) {
       }
     );
 
-    if (error) throw error;
+    if (error) {
+      const message = String(error.message || error.details || '');
+      const match = message.match(/FREE_LIMIT_REACHED:(customers|quotations|invoices|projects):?(\d+)?/i);
+      if (match) {
+        window.dispatchEvent(new CustomEvent('fundiflow:limit-reached', { detail: { feature: match[1].toLowerCase(), limit: Number(match[2] || 0) } }));
+        const limitError = new Error(`Your Free monthly ${match[1]} allowance has been reached.`);
+        limitError.code = 'FREE_LIMIT_REACHED';
+        throw limitError;
+      }
+      throw error;
+    }
     if (!data || !data.success) {
       throw new Error('The quotation could not be saved.');
     }
@@ -352,6 +372,12 @@ async function load(type) {
   function startSubscriptionPayment(plan, transactionReference) {
     return invokeSubscriptionFunction('subscription-payment', {
       action: 'submit', plan, transaction_reference: transactionReference
+    });
+  }
+
+  function submitFeatureUnlockPayment(feature, transactionReference) {
+    return invokeSubscriptionFunction('feature-unlock-payment', {
+      feature, transaction_reference: transactionReference
     });
   }
 
@@ -447,6 +473,7 @@ async function load(type) {
     update,
     remove,
     startSubscriptionPayment,
+    submitFeatureUnlockPayment,
     verifyCustomerInvoicePayment,
     loadSubscriptionStatus,
     redeemFounderCode,

@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080d18"><title>FundiFlow Management</title><link rel="stylesheet" href="management.css"></head>
+<body><main class="wrap"><header class="top"><a href="index.html">← FundiFlow workspace</a><div><span class="eyebrow">FOUNDER CONSOLE</span><h1>FundiFlow Management</h1><p>Private platform administration and payment verification.</p></div><button id="refreshButton">Refresh</button></header>
+<div id="notice" class="notice">Checking your secure administrator access…</div>
+<section id="dashboard" hidden><div class="metrics"><article><span>Businesses</span><strong id="businessCount">—</strong></article><article><span>Active subscriptions</span><strong id="subscriptionCount">—</strong></article><article><span>Pending payments</span><strong id="pendingCount">—</strong></article><article><span>Verified revenue</span><strong id="revenueCount">—</strong></article></div>
+<section class="panel"><h2>Business accounts</h2><p>Latest 100 registered businesses.</p><div id="businessAccounts" class="table-wrap"></div></section>
+<section class="panel"><h2>Subscription payments</h2><p>Verify each receipt against the FundiFlow Pochi wallet before approving.</p><div id="subscriptionPayments" class="table-wrap"></div></section>
+<section class="panel"><h2>KES 50 feature unlock payments</h2><p>Approval unlocks the requested Free-tier feature until the end of the current month.</p><div id="featurePayments" class="table-wrap"></div></section></section>
+</main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-config.js"></script><script src="management.js"></script></body></html>

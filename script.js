@@ -181,83 +181,32 @@ function closeQuotationSendDialog() {
 }
 
 async function openQuotationSendDialog(quotationId, trigger) {
-  if (activeQuoteSendTrigger || modalRoot.innerHTML.trim()) return;
-  const cachedQuotation = state.quotations.find(item => item.id === quotationId);
-  if (!isShareableQuotation(cachedQuotation)) {
+  if (trigger?.disabled) return;
+  const cached = state.quotations.find(item => item.id === quotationId);
+  if (!isShareableQuotation(cached)) {
     showToast('Only saved, itemised quotations with a customer can be published.');
     return;
   }
-
-  activeQuoteSendTrigger = trigger;
-  trigger.disabled = true;
-  modalRoot.innerHTML = `
-    <div class="modal-backdrop quote-send-backdrop">
-      <section class="modal quote-send-modal" id="quoteSendDialog" role="dialog" aria-modal="true" aria-labelledby="quoteSendTitle">
-        <header class="modal-head quote-send-head">
-          <div><span class="eyebrow">CUSTOMER PORTAL</span><h2 id="quoteSendTitle">Publish quotation</h2>
-          <p>Make this quotation available in the customer's private FundiFlow portal.</p></div>
-          <button class="modal-close" type="button" data-close-modal aria-label="Close">×</button>
-        </header>
-        <div class="quote-send-content">
-          <dl class="quote-send-details">
-            <div><dt>Customer</dt><dd data-send-customer>Loading…</dd></div>
-            <div><dt>Quotation number</dt><dd data-send-number>Loading…</dd></div>
-            <div><dt>Saved total</dt><dd data-send-total>Loading…</dd></div>
-          </dl>
-          <p class="quote-send-note">No WhatsApp window or message will be opened. Publishing creates a private portal link for this quotation.</p>
-          <p class="quote-send-status" role="status" aria-live="polite"><span data-send-message>Loading saved quotation…</span></p>
-        </div>
-        <footer class="modal-actions quote-send-actions">
-          <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
-          <button class="btn btn-primary" type="button" data-quote-send-confirm disabled>Publish to Customer Portal</button>
-        </footer>
-      </section>
-    </div>`;
-
+  if (trigger) { trigger.disabled = true; trigger.dataset.originalLabel = trigger.textContent; trigger.textContent = 'Sending…'; }
   try {
     const [quotations, customers] = await Promise.all([
       window.FundiFlowDB.load('quotations'), window.FundiFlowDB.load('customers')
     ]);
-    if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
     const quotation = quotations.find(item => item.id === quotationId);
     if (!isShareableQuotation(quotation)) throw new Error('This quotation can no longer be published. Refresh and try again.');
     const customer = customers.find(item => item.id === quotation.customerId);
     if (!customer) throw new Error('The quotation customer could not be verified for this business.');
-    modalRoot.querySelector('[data-send-customer]').textContent = customer.name || 'Customer';
-    modalRoot.querySelector('[data-send-number]').textContent = quotation.number || 'Not assigned';
-    modalRoot.querySelector('[data-send-total]').textContent = money(quotation.amount);
-    modalRoot.querySelector('[data-send-message]').textContent = 'Ready to publish to the customer portal.';
-    modalRoot.querySelector('[data-quote-send-confirm]').disabled = false;
-    activeQuoteSendContext = { quotation, customer };
+    await publishQuotationToPortal(quotation, customer);
   } catch (error) {
-    if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
-    modalRoot.querySelector('[data-send-message]').textContent = error.message || 'Could not load the quotation.';
-    modalRoot.querySelector('.quote-send-status').classList.add('is-error');
+    console.error('Quotation portal publishing failed:', error);
+    showToast(error.message || 'Could not publish the quotation.');
+  } finally {
+    if (trigger?.isConnected) {
+      trigger.disabled = false;
+      trigger.textContent = trigger.dataset.originalLabel || 'Send to Customer Portal';
+      delete trigger.dataset.originalLabel;
+    }
   }
-}
-
-function showQuotationPortalLink(link, customer) {
-  modalRoot.innerHTML = `
-    <div class="customer-link-overlay"><section class="customer-link-modal" role="dialog" aria-modal="true" aria-labelledby="quotationPortalLinkTitle">
-      <button type="button" class="customer-link-close" data-quotation-link-close aria-label="Close">×</button>
-      <div class="customer-link-icon">🔗</div><p class="customer-link-eyebrow">CUSTOMER PORTAL</p>
-      <h2 id="quotationPortalLinkTitle">Quotation published</h2>
-      <p class="customer-link-description">The quotation is now available through a private portal link for <strong></strong>.</p>
-      <label class="customer-link-label" for="publishedQuotationLink">Private quotation link</label>
-      <div class="customer-link-field"><input id="publishedQuotationLink" type="text" readonly></div>
-      <button type="button" class="btn btn-primary customer-link-copy" data-copy-quotation-link>Copy portal link</button>
-      <p class="customer-link-feedback" role="status" aria-live="polite">The link is ready. Share it with your customer separately; FundiFlow has not sent a WhatsApp message.</p>
-      <button type="button" class="customer-link-done" data-quotation-link-close>Done</button>
-    </section></div>`;
-  const input = modalRoot.querySelector('#publishedQuotationLink');
-  const feedback = modalRoot.querySelector('.customer-link-feedback');
-  modalRoot.querySelector('.customer-link-description strong').textContent = customer.name || 'the customer';
-  input.value = link;
-  modalRoot.querySelector('[data-copy-quotation-link]').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(link); feedback.textContent = 'Portal link copied successfully.'; }
-    catch (_) { input.focus(); input.select(); feedback.textContent = 'Select and copy the link manually.'; }
-  });
-  modalRoot.querySelectorAll('[data-quotation-link-close]').forEach(el => el.addEventListener('click', () => { modalRoot.innerHTML = ''; }));
 }
 
 async function publishQuotationToPortal(quotation, customer) {
@@ -266,16 +215,13 @@ async function publishQuotationToPortal(quotation, customer) {
   }
   const portalUrl = new URL('customer-portal.html', window.location.href);
   portalUrl.search = ''; portalUrl.hash = '';
-  const share = await window.FundiFlowDB.createQuotationShareLink({
+  await window.FundiFlowDB.createQuotationShareLink({
     quotationId: quotation.id, customerId: customer.id,
     portalUrl: portalUrl.toString(), unverifiedConfirmation: false
   });
-  if (!share || !share.portal_link) throw new Error('The customer portal did not return a private quotation link.');
   const quotations = await window.FundiFlowDB.load('quotations');
   updateQuotationList(quotations);
-  closeQuotationSendDialog();
-  showQuotationPortalLink(share.portal_link, customer);
-  showToast('Quotation published to the customer portal.');
+  showToast(`Quotation ${quotation.number || ''} published to ${customer.name || 'the customer'}’s portal.`);
 }
 
 async function handleQuotationShareConfirm() {
@@ -499,10 +445,11 @@ const subscriptionPlans = [
     price: 0,
     description: 'The essentials for running your business.',
     features: [
-      'Customers',
-      'Basic quotations',
-      'Invoice tracking',
-      'Projects and expenses',
+      'Up to 10 new customers per month',
+      'Up to 5 quotations per month',
+      'Up to 5 invoices per month',
+      'Up to 5 projects per month',
+      'KES 50 per-feature unlock for unlimited use until month-end',
       'Invoice balance tracking',
       'Basic reports and data export',
       'Cloud sync for core business records'
@@ -547,6 +494,8 @@ const subscriptionPlans = [
 const subscriptionComparison = [
   ['Customer management', [true, true, true, true]],
   ['Basic quotations and invoice tracking', [true, true, true, true]],
+  ['Monthly creation limits (10 customers; 5 quotations, invoices and projects)', [true, false, false, false]],
+  ['KES 50 per-feature month-end unlock', [true, false, false, false]],
   ['Projects and expenses', [true, true, true, true]],
   ['Basic reports and data export', [true, true, true, true]],
   ['Cloud synchronization', [true, true, true, true]],
@@ -821,6 +770,44 @@ async function refreshSubscriptionPage() {
     body.appendChild(row);
     feedback.textContent = error.message || 'Could not load subscription details.';
     feedback.classList.add('is-error');
+  }
+}
+
+function featureLabel(feature) {
+  return ({ customers: 'customers', quotations: 'quotations', invoices: 'invoices', projects: 'projects' })[feature] || feature;
+}
+
+function openFeatureUnlockModal(feature) {
+  if (!['customers','quotations','invoices','projects'].includes(feature)) return;
+  if (modalRoot.querySelector('#featureUnlockForm')) return;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="featureUnlockTitle">
+      <div class="modal-head"><div><span class="eyebrow">FREE PLAN MONTHLY LIMIT</span><h2 id="featureUnlockTitle">Unlock ${escapeHTML(featureLabel(feature))}</h2><p>Your Free monthly allowance has been used.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div>
+      <div class="setup-callout"><strong>KES 50 one-time service fee</strong><p>Pay KES 50 to FundiFlow’s Pochi la Biashara. After the receipt is checked and approved, this feature is unlocked for the rest of this calendar month.</p><p><strong>Pay to: 0183486572</strong></p><ol><li>Open M-Pesa and choose Pochi la Biashara.</li><li>Enter 0183486572 and KES 50.</li><li>Complete the payment and keep the M-Pesa receipt.</li></ol></div>
+      <form id="featureUnlockForm" data-feature="${escapeHTML(feature)}"><div class="field"><label for="featureUnlockReference">M-Pesa transaction code</label><input id="featureUnlockReference" name="reference" maxlength="20" autocomplete="off" required placeholder="e.g. QGS32TH5F"></div><p id="featureUnlockMessage" class="billing-feedback" role="status" aria-live="polite">Your feature stays limited until the payment is verified by FundiFlow.</p><div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Submit KES 50 receipt</button></div></form>
+    </section></div>`;
+}
+
+window.addEventListener('fundiflow:limit-reached', event => {
+  const feature = event.detail?.feature;
+  showToast(`Free monthly ${featureLabel(feature)} limit reached.`);
+  openFeatureUnlockModal(feature);
+});
+
+async function handleFeatureUnlockCheckout(form) {
+  const button = form.querySelector('[type="submit"]');
+  const message = form.querySelector('#featureUnlockMessage');
+  button.disabled = true; button.textContent = 'Submitting…';
+  try {
+    const result = await window.FundiFlowDB.submitFeatureUnlockPayment(form.dataset.feature, form.elements.reference.value.trim().toUpperCase());
+    message.textContent = result.message || 'Payment submitted for verification.';
+    message.classList.remove('is-error');
+    button.textContent = 'Submitted';
+    showToast('KES 50 receipt submitted. Awaiting administrator approval.');
+  } catch (error) {
+    message.textContent = error.message || 'Could not submit the payment reference.';
+    message.classList.add('is-error');
+    button.disabled = false; button.textContent = 'Submit KES 50 receipt';
   }
 }
 
@@ -1998,6 +1985,12 @@ modalRoot.addEventListener('submit', async event => {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
     await handleSubscriptionCheckout(event.target);
+    return;
+  }
+  if (event.target.id === 'featureUnlockForm') {
+    event.preventDefault();
+    if (!event.target.reportValidity()) return;
+    await handleFeatureUnlockCheckout(event.target);
     return;
   }
 
