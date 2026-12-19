@@ -357,18 +357,67 @@ async function load(type) {
     return invokeSubscriptionFunction('subscription-status', {});
   }
 
-  async function redeemFounderCode(code) {
-    const { data, error } = await client().rpc('redeem_founder_code', {
-      p_code: String(code || '').trim().toUpperCase(),
-      p_business_id: businessId()
-    });
-    if (error) throw error;
+  async function invokeCustomerPortal(body) {
+    const { data, error } = await client().functions.invoke(
+      'customer-portal',
+      { body }
+    );
+
+    if (error) {
+      let message = error.message || 'The customer portal service could not be reached.';
+      if (error.context instanceof Response) {
+        try {
+          const response = await error.context.clone().json();
+          message = response.error || response.message || message;
+        } catch (readError) {
+          console.warn('Could not read the customer portal error response.', readError);
+        }
+      }
+      throw new Error(message);
+    }
+
     if (!data || data.success !== true) {
-      throw new Error(data?.error || 'The founder code could not be redeemed.');
+      throw new Error(data?.error || 'The customer portal did not confirm the request.');
     }
     return data;
   }
 
+  function createQuotationShareLink({
+    quotationId,
+    customerId,
+    portalUrl,
+    unverifiedConfirmation
+  }) {
+    return invokeCustomerPortal({
+      action: 'create_quotation_link',
+      quotation_id: quotationId,
+      customer_id: customerId,
+      portal_url: portalUrl,
+      unverified_confirmation: unverifiedConfirmation
+    });
+  }
+
+  function recordWhatsAppOpenAttempt({
+    linkId,
+    phoneE164,
+    outcome,
+    unverifiedConfirmation
+  }) {
+    return invokeCustomerPortal({
+      action: 'record_whatsapp_open_attempt',
+      link_id: linkId,
+      phone_e164: phoneE164,
+      outcome,
+      unverified_confirmation: unverifiedConfirmation
+    });
+  }
+
+  function revokeQuotationShareLinks(quotationId) {
+    return invokeCustomerPortal({
+      action: 'revoke_quotation_links',
+      quotation_id: quotationId
+    });
+  }
 
  window.FundiFlowDB = {
     load,
@@ -378,6 +427,9 @@ async function load(type) {
     update,
     remove,
     startSubscriptionPayment,
-    loadSubscriptionStatus
+    loadSubscriptionStatus,
+    createQuotationShareLink,
+    recordWhatsAppOpenAttempt,
+    revokeQuotationShareLinks
 };
 })();

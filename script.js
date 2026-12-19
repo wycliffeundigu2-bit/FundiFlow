@@ -17,6 +17,8 @@ function loadState() {
 
 let state = loadState();
 let toastTimer;
+let activeQuoteSendTrigger = null;
+let activeQuoteSendContext = null;
 let subscriptionStatusPolls = 0;
 let subscriptionStatusTimer = null;
 const content = document.getElementById('pageContent');
@@ -39,6 +41,7 @@ function saveState() {
 }
 
 window.resetWorkspaceState = function () {
+  if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
   state = emptyState();
   renderPage(currentPage);
 };
@@ -76,59 +79,6 @@ function showToast(message) {
 
 let currentPage = 'dashboard';
 
-function confirmInApp(message, confirmLabel = 'Continue') {
-  return new Promise(resolve => {
-    if (!modalRoot) return resolve(false);
-    const previous = modalRoot.innerHTML;
-    modalRoot.innerHTML = `
-      <div class="modal-backdrop app-confirm-backdrop" data-confirm-backdrop>
-        <section class="modal app-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage">
-          <div class="modal-head"><div><span class="eyebrow">PLEASE CONFIRM</span><h2 id="appConfirmTitle">Are you sure?</h2></div></div>
-          <p id="appConfirmMessage" class="app-confirm-message"></p>
-          <div class="modal-actions"><button type="button" class="btn btn-secondary" data-confirm-cancel>Cancel</button><button type="button" class="btn btn-primary" data-confirm-accept></button></div>
-        </section>
-      </div>`;
-    modalRoot.querySelector('#appConfirmMessage').textContent = message;
-    modalRoot.querySelector('[data-confirm-accept]').textContent = confirmLabel;
-    let settled = false;
-    const finish = value => {
-      if (settled) return;
-      settled = true;
-      document.removeEventListener('keydown', escapeHandler);
-      modalRoot.innerHTML = previous;
-      resolve(value);
-    };
-    const escapeHandler = event => {
-      if (event.key === 'Escape') finish(false);
-    };
-    modalRoot.querySelector('[data-confirm-cancel]').addEventListener('click', () => finish(false));
-    modalRoot.querySelector('[data-confirm-accept]').addEventListener('click', () => finish(true));
-    modalRoot.querySelector('[data-confirm-backdrop]').addEventListener('click', event => {
-      if (event.target.matches('[data-confirm-backdrop]')) finish(false);
-    });
-    document.addEventListener('keydown', escapeHandler);
-    modalRoot.querySelector('[data-confirm-cancel]').focus();
-  });
-}
-
-// Keep browser constraint-validation popups out of the workspace.
-document.addEventListener('invalid', event => {
-  const form = event.target?.form;
-  if (!form || form.id === 'authForm' || form.id === 'passwordResetForm') return;
-  event.preventDefault();
-  const fieldName = event.target?.labels?.[0]?.textContent?.trim() || event.target?.getAttribute('aria-label') || 'this field';
-  showToast(`Please check ${fieldName} and try again.`);
-}, true);
-
-function validateFormInApp(form) {
-  if (form.checkValidity()) return true;
-  const invalid = form.querySelector(':invalid');
-  const label = invalid?.labels?.[0]?.textContent?.trim() || invalid?.getAttribute('aria-label') || invalid?.name || 'a required field';
-  showToast(`Please check ${label} and try again.`);
-  invalid?.focus();
-  return false;
-}
-
 function setPage(page) {
   if (!pages[page]) return;
 
@@ -137,6 +87,7 @@ function setPage(page) {
     clearTimeout(subscriptionStatusTimer);
   }
 
+  if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
   currentPage = page;
 
   document.querySelectorAll('.nav-link').forEach(link =>
@@ -176,6 +127,28 @@ function isVerifiedPayment(payment) {
   return payment.verified === true;
 }
 
+function isSendableDraftQuotation(quotation) {
+  if (!quotation || String(quotation.status || '').trim().toLowerCase() !== 'draft') return false;
+  if (!quotation.customerId || !Number.isFinite(Number(quotation.amount)) || Number(quotation.amount) < 0) return false;
+  if (!Array.isArray(quotation.items) || quotation.items.length === 0) return false;
+
+  return quotation.items.every(item =>
+    String(item.name || '').trim() &&
+    Number.isFinite(Number(item.quantity)) &&
+    Number(item.quantity) > 0 &&
+    Number.isFinite(Number(item.unitAmount)) &&
+    Number(item.unitAmount) >= 0 &&
+    Number.isFinite(Number(item.totalAmount)) &&
+    Number(item.totalAmount) >= 0
+  );
+}
+
+function isShareableQuotation(quotation) {
+  return ['draft', 'sent', 'viewed'].includes(
+    String(quotation?.status || '').trim().toLowerCase()
+  ) && isSendableDraftQuotation({ ...quotation, status: 'Draft' });
+}
+
 function normalizeWhatsAppPhone(value) {
   const cleaned = String(value || '').trim().replace(/[^\d+]/g, '');
   let digits;
@@ -200,12 +173,238 @@ function isCustomerPhoneVerified(customer) {
   );
 }
 
+function closeQuotationSendDialog() {
+  modalRoot.innerHTML = '';
+  if (activeQuoteSendTrigger?.isConnected) activeQuoteSendTrigger.disabled = false;
+  activeQuoteSendTrigger = null;
+  activeQuoteSendContext = null;
+}
+
+async function openQuotationSendDialog(quotationId, trigger) {
+  if (activeQuoteSendTrigger || modalRoot.innerHTML.trim()) return;
+
+  const cachedQuotation = state.quotations.find(item => item.id === quotationId);
+  if (!isShareableQuotation(cachedQuotation)) {
+    showToast('Only saved, itemised quotations with a customer can be shared.');
+    return;
+  }
+
+  activeQuoteSendTrigger = trigger;
+  trigger.disabled = true;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop quote-send-backdrop">
+      <section class="modal quote-send-modal" id="quoteSendDialog" role="dialog" aria-modal="true" aria-labelledby="quoteSendTitle">
+        <header class="modal-head quote-send-head">
+          <div>
+            <span class="eyebrow">CUSTOMER DELIVERY</span>
+            <h2 id="quoteSendTitle">Send quotation to customer</h2>
+            <p>Review the saved quotation before any customer delivery.</p>
+          </div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Close">×</button>
+        </header>
+        <div class="quote-send-content">
+          <dl class="quote-send-details">
+            <div><dt>Customer</dt><dd data-send-customer>Loading…</dd></div>
+            <div><dt>WhatsApp number</dt><dd data-send-phone>Loading…</dd></div>
+            <div><dt>Phone status</dt><dd data-send-phone-status>Checking…</dd></div>
+            <div><dt>Quotation number</dt><dd data-send-number>Loading…</dd></div>
+            <div><dt>Saved total</dt><dd data-send-total>Loading…</dd></div>
+          </dl>
+          <p class="quote-send-note">WhatsApp opens with a prepared message. Review it and press Send in WhatsApp; FundiFlow cannot confirm delivery.</p>
+          <p class="quote-send-status" role="status" aria-live="polite">
+            <span data-send-message>Reloading the quotation and customer details…</span>
+          </p>
+          <p class="quote-send-blocker">OTP delivery and verification are not configured. Your confirmation permits message preparation only and never marks the number as verified.</p>
+        </div>
+        <footer class="modal-actions quote-send-actions">
+          <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
+          <button class="btn btn-primary" type="button" data-quote-send-confirm disabled>Prepare WhatsApp message</button>
+        </footer>
+      </section>
+    </div>`;
+
+  try {
+    if (!window.FundiFlowDB || typeof window.FundiFlowDB.load !== 'function') {
+      throw new Error('The saved quotation could not be reloaded from Supabase.');
+    }
+
+    const [quotations, customers] = await Promise.all([
+      window.FundiFlowDB.load('quotations'),
+      window.FundiFlowDB.load('customers')
+    ]);
+
+    if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
+
+    const quotation = quotations.find(item => item.id === quotationId);
+    if (!isShareableQuotation(quotation)) {
+      throw new Error('This quotation can no longer be shared. Refresh the list and try again.');
+    }
+
+    const customer = customers.find(item => item.id === quotation.customerId);
+    if (!customer) {
+      throw new Error('The quotation customer could not be verified for this business.');
+    }
+
+    modalRoot.querySelector('[data-send-customer]').textContent = customer.name || 'Customer';
+    const phone = normalizeWhatsAppPhone(customer.phone);
+    modalRoot.querySelector('[data-send-phone]').textContent =
+      phone ? `+${phone}` : customer.phone || 'No valid phone number on file';
+    const phoneVerified = isCustomerPhoneVerified(customer);
+    modalRoot.querySelector('[data-send-phone-status]').textContent =
+      phoneVerified
+        ? `Verified${customer.phoneVerifiedAt
+          ? ` on ${new Date(customer.phoneVerifiedAt).toLocaleDateString('en-KE')}`
+          : ''}`
+        : 'Unverified';
+    modalRoot.querySelector('[data-send-phone-status]').classList.toggle(
+      'is-unverified',
+      !phoneVerified
+    );
+    modalRoot.querySelector('[data-send-number]').textContent = quotation.number || 'Not assigned';
+    modalRoot.querySelector('[data-send-total]').textContent = money(quotation.amount);
+    modalRoot.querySelector('[data-send-message]').textContent =
+      phone
+        ? 'Details loaded. Prepare a secure, quotation-specific customer link.'
+        : 'Add a valid customer phone number before preparing a WhatsApp message.';
+    modalRoot.querySelector('[data-quote-send-confirm]').disabled = !phone;
+    activeQuoteSendContext = { quotation, customer, phone, phoneVerified };
+  } catch (error) {
+    if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
+    modalRoot.querySelector('[data-send-message]').textContent =
+      error.message || 'Could not verify the saved quotation.';
+    modalRoot.querySelector('.quote-send-status').classList.add('is-error');
+  }
+}
+
 function updateQuotationList(quotations) {
   state.quotations = quotations;
   saveState();
   if (currentPage === 'quotations') renderPage('quotations');
 }
 
+async function prepareAndOpenQuotationShare(
+  quotation,
+  customer,
+  whatsappWindow,
+  unverifiedConfirmation
+) {
+  let linkCreated = false;
+
+  try {
+    if (!window.FundiFlowDB ||
+        typeof window.FundiFlowDB.createQuotationShareLink !== 'function' ||
+        typeof window.FundiFlowDB.recordWhatsAppOpenAttempt !== 'function') {
+      throw new Error('Secure quotation sharing is not available yet.');
+    }
+
+    const portalUrl = new URL('customer-portal.html', window.location.href);
+    portalUrl.search = '';
+    portalUrl.hash = '';
+    const share = await window.FundiFlowDB.createQuotationShareLink({
+      quotationId: quotation.id,
+      customerId: customer.id,
+      portalUrl: portalUrl.toString(),
+      unverifiedConfirmation
+    });
+    linkCreated = true;
+
+    if (!share.link_id || !share.portal_link || !share.phone_e164) {
+      throw new Error('The secure quotation link could not be prepared.');
+    }
+
+    const phoneVerified = share.phone_verified === true;
+    if (!phoneVerified && !unverifiedConfirmation) {
+      throw new Error('Confirm the unverified customer number before sharing.');
+    }
+
+    const message = [
+      `Hello ${share.customer_name || customer.name},`,
+      `${state.business.name || 'Your business'} has prepared quotation ${share.quotation_number || quotation.number || ''} for ${share.title || quotation.title || 'your project'}.`,
+      `Total: ${money(share.amount ?? quotation.amount)}.`,
+      `Review and respond securely: ${share.portal_link}`,
+      'This message is prepared for WhatsApp. Please review it and press Send; delivery is not automatic.'
+    ].join('\n\n');
+    const whatsappUrl =
+      `https://wa.me/${encodeURIComponent(share.phone_e164)}?text=${encodeURIComponent(message)}`;
+    const outcome = 'navigation_requested';
+
+    await window.FundiFlowDB.recordWhatsAppOpenAttempt({
+      linkId: share.link_id,
+      phoneE164: share.phone_e164,
+      outcome,
+      unverifiedConfirmation: !phoneVerified && unverifiedConfirmation
+    });
+
+    const quotations = await window.FundiFlowDB.load('quotations');
+    updateQuotationList(quotations);
+    if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
+    else modalRoot.innerHTML = '';
+
+    showToast(
+      phoneVerified
+        ? 'WhatsApp message prepared. Review it and press Send in WhatsApp.'
+        : 'WhatsApp message prepared for an unverified number. Review it and press Send in WhatsApp.'
+    );
+
+    if (whatsappWindow && !whatsappWindow.closed) {
+      whatsappWindow.location.replace(whatsappUrl);
+    } else {
+      window.location.assign(whatsappUrl);
+    }
+  } catch (error) {
+    if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
+    if (linkCreated) {
+      try {
+        updateQuotationList(await window.FundiFlowDB.load('quotations'));
+      } catch (refreshError) {
+        console.warn('Could not refresh quotations after preparing a share link.', refreshError);
+      }
+    }
+    console.error('Quotation sharing failed:', error);
+    showToast(error.message || 'Could not prepare the WhatsApp message.');
+    const message = modalRoot.querySelector('[data-send-message]');
+    if (message) {
+      message.textContent = error.message || 'Could not prepare the WhatsApp message.';
+      modalRoot.querySelector('.quote-send-status')?.classList.add('is-error');
+    }
+    const retryButton = modalRoot.querySelector('[data-quote-send-confirm]');
+    if (retryButton) {
+      retryButton.disabled = !activeQuoteSendContext?.phone;
+      retryButton.textContent = 'Prepare WhatsApp message';
+    }
+  }
+}
+
+async function handleQuotationShareConfirm() {
+  const context = activeQuoteSendContext;
+  const button = modalRoot.querySelector('[data-quote-send-confirm]');
+  if (!context || !button || button.disabled) return;
+
+  let unverifiedConfirmation = false;
+  if (!context.phoneVerified) {
+    unverifiedConfirmation = window.confirm(
+      `This customer's number (${context.customer.phone || 'not available'}) is UNVERIFIED. ` +
+      'Only continue if you have manually confirmed it with the customer. ' +
+      'This will not mark the number as verified. Continue?'
+    );
+    if (!unverifiedConfirmation) return;
+  }
+
+  const whatsappWindow = window.open('about:blank', '_blank');
+  if (whatsappWindow) whatsappWindow.opener = null;
+
+  button.disabled = true;
+  button.textContent = 'Preparing…';
+  modalRoot.querySelector('[data-send-message]').textContent =
+    'Creating a quotation-specific link and preparing WhatsApp…';
+
+  await prepareAndOpenQuotationShare(
+    context.quotation,
+    context.customer,
+    whatsappWindow,
+    unverifiedConfirmation
+  );
+}
 
 function renderDashboard() {
   const activeInvoices = state.invoices.filter(invoice =>
@@ -367,12 +566,19 @@ function renderList(type) {
     const paymentAction = type === 'invoices' && item.status !== 'Paid' && item.status !== 'Cancelled'
       ? '<button class="btn btn-secondary btn-small" type="button" disabled aria-label="Payment recording unavailable until verified payment processing is configured" title="Payment recording is unavailable until verified payment processing is configured">Payments unavailable</button>'
       : '';
+    const sendAction = type === 'quotations' && isShareableQuotation(item)
+      ? `<button class="btn btn-secondary btn-small" data-action="send-quotation:${escapeHTML(item.id)}">${item.status === 'Draft' ? 'Send to customer' : 'Resend to customer'}</button>`
+      : '';
+    const revokeAction = type === 'quotations' &&
+      ['Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired'].includes(item.status)
+      ? `<button class="btn btn-secondary btn-small" data-action="revoke-quotation:${escapeHTML(item.id)}">Revoke customer link</button>`
+      : '';
     const editAction = type === 'customers'
   ? `<button class="btn btn-secondary btn-small" data-action="edit:customers:${item.id}">Edit</button>
      <button class="btn btn-secondary btn-small" data-action="portal:${item.id}">Customer link</button>`
   : '';
 
-const actions = `${editAction}${statusAction}${paymentAction}`;
+const actions = `${editAction}${sendAction}${revokeAction}${statusAction}${paymentAction}`;
     const deleteAction = type === 'quotations' && item.status !== 'Draft'
   ? '<span class="quote-locked-tag" title="This interface hides deletion for non-Draft quotations. Backend enforcement is not verified.">Interface locked · backend unverified</span>'
       : `<button class="text-link" data-action="delete:${type}:${item.id}" aria-label="Delete ${escapeHTML(config.singular)}">Delete</button>`;
@@ -499,10 +705,10 @@ function renderSubscription() {
 
       <section class="content-card founder-redemption" aria-labelledby="founderCodeTitle">
         <div class="subscription-section-heading">
-          <div><span class="eyebrow">FAMILY FOUNDER ACCESS</span><h2 id="founderCodeTitle">Founder promo code</h2></div>
+          <div><span class="eyebrow">FAMILY FOUNDER ACCESS</span><h2 id="founderCodeTitle">Family founder code</h2></div>
           <span class="founder-shield" aria-hidden="true">✦</span>
         </div>
-        <p>Enter the KINGSLEY founder code to unlock every FundiFlow feature for life. Share it with your family.</p>
+        <p>Share KINGSLEY with your family. It is intended to unlock all FundiFlow features for life on each account that redeems it.</p>
         <form id="founderCodeForm" class="founder-code-form" novalidate>
           <label class="visually-hidden" for="founderCodeInput">Promo code</label>
           <input id="founderCodeInput" name="code" type="text" maxlength="80" autocomplete="off" autocapitalize="characters" placeholder="Enter promo code">
@@ -512,7 +718,7 @@ function renderSubscription() {
           </button>
         </form>
         <p id="founderRedeemMessage" class="billing-feedback" role="status" aria-live="polite">
-          Secure redemption is unavailable until the subscription backend exposes a verified founder-code operation.
+          Enter the family founder code to activate lifetime access.
         </p>
       </section>
 
@@ -592,10 +798,9 @@ async function handleFounderCodeRedemption(form) {
       throw new Error(result?.error || 'The subscription service did not confirm redemption.');
     }
 
-    feedback.textContent = 'Success! All FundiFlow features are now unlocked for this business for life.';
+    feedback.textContent = 'The subscription service confirmed the redemption. Reload subscription details to verify the persisted entitlement.';
     feedback.classList.add('is-success');
     input.value = '';
-    await refreshSubscriptionPage();
   } catch (error) {
     feedback.textContent = error.message || 'Founder-code redemption could not be completed.';
     feedback.classList.add('is-error');
@@ -1047,9 +1252,11 @@ async function generateCustomerLink(customerId) {
     linkInput.value = data.portal_link;
     customerName.textContent = customer.name;
 
-    const whatsappPhone = normalizeWhatsAppPhone(customer.phone);
-    const whatsappTarget = whatsappPhone ? `https://wa.me/${whatsappPhone}` : 'https://wa.me/';
-    whatsappButton.href = `${whatsappTarget}?text=${encodeURIComponent(data.portal_link)}`;
+    whatsappButton.href =
+      'https://wa.me/?text=' +
+      encodeURIComponent(
+        `Hello ${customer.name}, here is your private FundiFlow customer portal link: ${data.portal_link}`
+      );
 
     copyButton.addEventListener('click', async () => {
       try {
@@ -1291,6 +1498,86 @@ function updateQuotationPreview(form) {
   return { items, labourPercentage, subtotal, labour, grandTotal, valid: calculationsValid };
 }
 
+/**
+ * Professional quotation PDF export is a paid feature.
+ * Always read the entitlement from the authenticated Supabase function; never
+ * trust a plan value supplied by browser storage or the page itself.
+ */
+async function hasProfessionalPdfAccess() {
+  if (!window.FundiFlowDB || typeof window.FundiFlowDB.loadSubscriptionStatus !== 'function') {
+    throw new Error('Subscription verification is unavailable. Please try again shortly.');
+  }
+
+  const result = await window.FundiFlowDB.loadSubscriptionStatus();
+  const subscription = result && result.subscription;
+  const plan = String(subscription?.plan || 'Free').trim().toLowerCase();
+  const status = String(subscription?.status || '').trim().toLowerCase();
+  const paidPlan = ['starter', 'growth', 'business'].includes(plan);
+  const activeStatus = ['active', 'trialing'].includes(status);
+  const endValue = subscription?.current_period_end;
+  const periodIsCurrent = !endValue || new Date(endValue).getTime() > Date.now();
+
+  return paidPlan && activeStatus && periodIsCurrent;
+}
+
+async function handleQuotationPdfExport(form, button) {
+  // Open synchronously from the click gesture so browser popup blockers do not
+  // suppress the print/PDF window while the secure entitlement check runs.
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    showToast('Allow pop-ups for FundiFlow to download a quotation PDF.');
+    return;
+  }
+
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Verifying plan…';
+
+  try {
+    const allowed = await hasProfessionalPdfAccess();
+    if (!allowed) {
+      printWindow.close();
+      showToast('Professional PDFs require an active Starter, Growth or Business plan.');
+      setPage('subscription');
+      return;
+    }
+
+    const preview = form.querySelector('#quotationPreview');
+    if (!preview) throw new Error('The quotation preview is not available.');
+
+    const styleLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+      .map(link => `<link rel="stylesheet" href="${link.href}">`).join('');
+    const printStyles = `
+      <style>
+        @page { size: A4; margin: 14mm; }
+        html, body { margin: 0; padding: 0; background: #fff !important; color: #172033 !important; }
+        body { font-family: Arial, sans-serif; }
+        .quote-preview { width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: 0 !important; background: #fff !important; color: #172033 !important; }
+        .quote-preview * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .quote-preview-header, .quote-preview-meta, .quote-preview-project, .quote-preview-table-wrap, .quote-preview-totals, .quote-preview-terms { break-inside: avoid; }
+        .quote-preview-table { width: 100%; border-collapse: collapse; }
+        .quote-preview-table tr { break-inside: avoid; }
+        .quote-preview-terms { margin-top: 22px; }
+      </style>`;
+
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FundiFlow quotation</title>${styleLinks}${printStyles}</head><body>${preview.outerHTML}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.onload = () => {
+      printWindow.focus();
+      printWindow.print();
+    };
+  } catch (error) {
+    printWindow.close();
+    showToast(error.message || 'Could not verify your subscription or prepare the PDF.');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalLabel;
+  }
+}
+
+
 function openQuotationBuilder() {
   const today = new Date().toISOString().slice(0, 10);
   const customers = selectChoices(state.customers, 'Choose a customer');
@@ -1358,17 +1645,17 @@ function openQuotationBuilder() {
 <div class="quote-builder-footer">
   <p class="quote-save-blocker" role="status">
     Save your itemised quotation securely to your FundiFlow cloud database.
-    Share the customer portal link from the Customers section when you are ready.
+    Sending creates a quotation-specific link and opens a prepared WhatsApp message.
   </p>
   <div class="quote-builder-actions">
-    <button class="btn btn-secondary" type="button" data-quote-action="legacy">
-      Discard and use basic form
-    </button>
     <button class="btn btn-secondary" type="button" data-close-modal>
       Close
     </button>
-    <button class="btn btn-primary" type="button" data-quote-action="save-draft">
-      Save draft
+    <button class="btn btn-secondary" type="button" data-quote-action="export-pdf" title="Requires an active Starter, Growth or Business subscription">
+      Download PDF · Starter+
+    </button>
+    <button class="btn btn-primary" type="button" data-quote-action="send-draft">
+      Send to Customer Portal
     </button>
   </div>
 </div>
@@ -1382,23 +1669,55 @@ function openQuotationBuilder() {
   form.querySelector('#quoteCustomer').focus();
 }
 
-async function handleQuotationDraftSave(form, button) {
+async function handleQuotationDraftSave(form, button, shareAfterSave = false) {
   const preview = updateQuotationPreview(form);
-  if (!validateFormInApp(form)) return;
+
+  if (!form.reportValidity()) return;
+
   if (!preview.valid) {
     showToast('Please correct the quotation items and labour percentage.');
     return;
   }
+
   if (!form.elements.customerId.value) {
     showToast('Please select a customer.');
     return;
   }
-  if (!window.FundiFlowDB || typeof window.FundiFlowDB.saveDraftQuotation !== 'function') {
+
+  if (!window.FundiFlowDB ||
+      typeof window.FundiFlowDB.saveDraftQuotation !== 'function') {
     showToast('Secure quotation saving is not available.');
     return;
   }
+
+  let customer = null;
+  let unverifiedConfirmation = false;
+  let whatsappWindow = null;
+  if (shareAfterSave) {
+    customer = state.customers.find(
+      item => item.id === form.elements.customerId.value
+    );
+    if (!customer || !normalizeWhatsAppPhone(customer.phone)) {
+      showToast('Add a valid WhatsApp number to the selected customer first.');
+      return;
+    }
+
+    if (!isCustomerPhoneVerified(customer)) {
+      unverifiedConfirmation = window.confirm(
+        `This customer's number (${customer.phone}) is UNVERIFIED. ` +
+        'Only continue if you have manually confirmed it with the customer. ' +
+        'This will not mark the number as verified. Continue?'
+      );
+      if (!unverifiedConfirmation) return;
+    }
+    whatsappWindow = window.open('about:blank', '_blank');
+    if (whatsappWindow) whatsappWindow.opener = null;
+  }
+
   button.disabled = true;
-  button.textContent = 'Saving…';
+  button.textContent = shareAfterSave ? 'Sending to customer…' : 'Saving...';
+  let saved = false;
+
   try {
     const result = await window.FundiFlowDB.saveDraftQuotation({
       customerId: form.elements.customerId.value,
@@ -1415,23 +1734,49 @@ async function handleQuotationDraftSave(form, button) {
         unitAmount: item.unitAmount.text
       }))
     });
+    saved = true;
+
+    // Reload the saved quotation and its item rows from Supabase.
     const quotations = await window.FundiFlowDB.load('quotations');
-    if (!quotations.some(quotation => quotation.id === result.quotation_id)) {
+    const savedQuotation = quotations.find(
+      quotation => quotation.id === result.quotation_id
+    );
+
+    if (!savedQuotation) {
       throw new Error('Quotation was saved, but could not be reloaded.');
     }
+
     updateQuotationList(quotations);
     modalRoot.innerHTML = '';
     currentPage = 'quotations';
     document.getElementById('pageCrumb').textContent = pages.quotations;
     renderPage('quotations');
-    showToast('Itemised quotation saved successfully.');
+    if (shareAfterSave) {
+      await prepareAndOpenQuotationShare(
+        savedQuotation,
+        customer,
+        whatsappWindow,
+        unverifiedConfirmation
+      );
+    } else {
+      showToast('Itemised quotation saved successfully.');
+    }
+
   } catch (error) {
     console.error('Quotation save error:', error);
     showToast(error.message || 'Could not save quotation.');
-    button.disabled = false;
-    button.textContent = 'Save draft';
+
+    if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
+    if (!saved) {
+      button.disabled = false;
+      button.textContent = shareAfterSave ? 'Send to Customer Portal' : 'Save draft';
+    } else {
+      modalRoot.innerHTML = '';
+      renderPage('quotations');
+    }
   }
 }
+
 
 async function handleCreate(form, type) {
   const values = Object.fromEntries(new FormData(form).entries());
@@ -1522,7 +1867,9 @@ async function deleteRecord(type, id) {
     return;
   }
 
-  if (!record || !(await confirmInApp(`Delete this ${configs[type].singular}? This cannot be undone.`, 'Delete record'))) return;
+  if (!record || !window.confirm(
+    `Delete this ${configs[type].singular}? This cannot be undone.`
+  )) return;
 
   try {
     if (type === 'customers') {
@@ -1573,6 +1920,31 @@ async function deleteRecord(type, id) {
   }
 }
 
+async function revokeQuotationLinks(quotationId, button) {
+  if (!window.confirm(
+    'Revoke active customer links for this quotation? Customers will no longer be able to open or respond through those links.'
+  )) return;
+
+  button.disabled = true;
+  try {
+    if (!window.FundiFlowDB ||
+        typeof window.FundiFlowDB.revokeQuotationShareLinks !== 'function') {
+      throw new Error('Secure quotation-link revocation is not available yet.');
+    }
+
+    const result = await window.FundiFlowDB.revokeQuotationShareLinks(quotationId);
+    const count = Number(result.revoked_count) || 0;
+    showToast(count
+      ? `${count} customer link${count === 1 ? '' : 's'} revoked.`
+      : 'There were no active customer links to revoke.');
+  } catch (error) {
+    console.error('Quotation link revocation failed:', error);
+    showToast(error.message || 'Could not revoke customer links.');
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
 document.addEventListener('click', event => {
   const nav = event.target.closest('[data-page]');
   if (nav) {
@@ -1587,6 +1959,12 @@ document.addEventListener('click', event => {
       openSubscriptionCheckout(action.slice('subscription-checkout:'.length));
     } else if (action.startsWith('new:')) {
   newRecord(action.split(':')[1]);
+}
+else if (action.startsWith('send-quotation:')) {
+  openQuotationSendDialog(action.slice('send-quotation:'.length), actionElement);
+}
+else if (action.startsWith('revoke-quotation:')) {
+  revokeQuotationLinks(action.slice('revoke-quotation:'.length), actionElement);
 }
 else if (action.startsWith('edit:')) {
   const [, type, id] = action.split(':');
@@ -1621,7 +1999,8 @@ else if (action.startsWith('portal:')) {
     event.target.matches('.modal-backdrop') ||
     event.target.closest('.modal-close, button[data-close-modal]')
   ) {
-    modalRoot.innerHTML = '';
+    if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
+    else modalRoot.innerHTML = '';
   }
   if (event.target.closest('.notice-close')) event.target.closest('.notice').remove();
   if (event.target.closest('#mobileMenu')) {
@@ -1650,21 +2029,35 @@ document.addEventListener('keydown', event => {
   document.querySelector('.app-shell').classList.remove('nav-open');
   document.getElementById('mobileMenu').setAttribute('aria-expanded', 'false');
   if (modalRoot.querySelector('#quotationBuilderForm')) modalRoot.innerHTML = '';
+  else if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
   else if (modalRoot.querySelector('#subscriptionCheckoutForm')) modalRoot.innerHTML = '';
 });
 
-modalRoot.addEventListener('click', async event => {
+modalRoot.addEventListener('click', event => {
+  if (event.target.closest('[data-quote-send-confirm]')) {
+    handleQuotationShareConfirm();
+    return;
+  }
+
   const action = event.target.closest('[data-quote-action]');
   const form = modalRoot.querySelector('#quotationBuilderForm');
   if (!action || !form) return;
 
   if (action.dataset.quoteAction === 'legacy') {
-    if (!(await confirmInApp('This will discard the itemised preview. The next form creates a separate basic single-amount quotation and does not include these item rows. Continue?', 'Switch quotation form'))) return;
+    if (!window.confirm(
+      'This will discard the itemised preview. The next form creates a separate basic single-amount quotation and does not include these item rows. Continue?'
+    )) return;
     modalRoot.innerHTML = '';
     openBasicQuotationForm();
     return;
       } else if (action.dataset.quoteAction === 'save-draft') {
     handleQuotationDraftSave(form, action);
+    return;
+  } else if (action.dataset.quoteAction === 'send-draft') {
+    handleQuotationDraftSave(form, action, true);
+    return;
+  } else if (action.dataset.quoteAction === 'export-pdf') {
+    handleQuotationPdfExport(form, action);
     return;
   } else if (action.dataset.quoteAction === 'add-item') {
     const body = form.querySelector('#quoteItemsBody');
@@ -1719,7 +2112,7 @@ content.addEventListener('submit', async event => {
 modalRoot.addEventListener('submit', async event => {
   if (event.target.id === 'subscriptionCheckoutForm') {
     event.preventDefault();
-    if (!validateFormInApp(event.target)) return;
+    if (!event.target.reportValidity()) return;
     await handleSubscriptionCheckout(event.target);
     return;
   }
@@ -1730,7 +2123,7 @@ modalRoot.addEventListener('submit', async event => {
 
   const form = event.target;
 
-  if (!validateFormInApp(form)) return;
+  if (!form.reportValidity()) return;
 
   const submitButton = form.querySelector('[type="submit"]');
 
