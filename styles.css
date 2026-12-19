@@ -623,3 +623,10 @@ body.authenticated .app-shell { display: flex; }
     padding: 25px 20px;
   }
 }
+
+
+/* Pochi la Biashara subscription checkout */
+.mpesa-payment-instructions{padding:16px;margin:12px 0 18px;border:1px solid rgba(16,185,129,.25);border-radius:14px;background:rgba(16,185,129,.07)}
+.mpesa-number-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-size:1.35rem;letter-spacing:.04em}
+.mpesa-payment-instructions ol{padding-left:22px;line-height:1.65;font-size:.9rem}
+.mpesa-payment-instructions p{margin-top:0}

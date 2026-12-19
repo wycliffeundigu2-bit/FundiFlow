@@ -405,7 +405,7 @@ function renderDashboard() {
 }
 
 const statusOptions = {
-  quotations: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'],
+  quotations: ['Draft', 'Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired'],
   invoices: ['Draft', 'Sent', 'Overdue', 'Cancelled'],
   projects: ['Planned', 'In Progress', 'On Hold', 'Completed', 'Cancelled']
 };
@@ -622,7 +622,7 @@ function renderSubscription() {
         <div class="subscription-section-heading">
           <div><span class="eyebrow">MONTHLY PLAN PRICES</span><h2 id="plansTitle">Choose the tools your business needs</h2></div>
         </div>
-        <p class="subscription-pricing-note">The server validates plan prices. This integration is restricted to the Safaricom sandbox and cannot collect production payments.</p>
+        <p class="subscription-pricing-note">Pay manually through FundiFlow’s Pochi la Biashara number. Your plan activates only after the M-Pesa receipt is verified.</p>
         <div class="plan-grid subscription-plan-grid">${planCards}</div>
       </section>
 
@@ -645,7 +645,7 @@ function renderSubscription() {
         <div class="subscription-section-heading">
           <div><span class="eyebrow">SUBSCRIPTION PAYMENTS</span><h2 id="billingHistoryTitle">Billing history and receipts</h2></div>
         </div>
-        <p>Records are supplied by the verified billing backend.</p>
+        <p>Subscription payments submitted through Pochi remain pending until the FundiFlow administrator verifies the receipt.</p>
         <div class="table-wrap billing-table-wrap">
           <table class="data-table billing-history-table">
           <thead><tr><th>Date</th><th>Plan / description</th><th>Amount</th><th>Payment method</th><th>Status</th><th>M-Pesa receipt</th></tr></thead>
@@ -655,7 +655,7 @@ function renderSubscription() {
         <p class="subscription-help">Only verified subscription transactions and genuine receipt links may appear here. Customer project payments are separate and are not shown as subscription billing.</p>
       </section>
 
-      <p class="subscription-footer-note">Customer portal access remains free and separate from fundi subscriptions. No payment details are collected on this page.</p>
+      <p class="subscription-footer-note">Customer portal access remains free and separate from fundi subscriptions. Subscription payments go to FundiFlow’s Pochi la Biashara wallet.</p>
     </div>`;
 }
 
@@ -709,9 +709,16 @@ async function handleFounderCodeRedemption(form) {
 
 function renderSettings() {
   const currencies = currencyOptions.map(code => `<option value="${code}" ${state.business.currency === code ? 'selected' : ''}>${code}</option>`).join('');
+  const pending = state.payments.filter(payment => payment.verified !== true);
+  const pendingRows = pending.length ? pending.map(payment => {
+    const invoice = state.invoices.find(item => item.id === payment.invoiceId);
+    const customer = invoice ? customerName(invoice.customerId) : 'Customer';
+    return `<tr><td>${escapeHTML(invoice?.number || 'Invoice')}</td><td>${escapeHTML(customer)}</td><td>${money(payment.amount)}</td><td>${escapeHTML(payment.reference || '—')}</td><td><button class="btn btn-primary btn-small" data-action="verify-invoice-payment:${escapeHTML(payment.id)}">Verify received</button></td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="empty-row">No customer payments awaiting verification.</td></tr>';
   return `${heading('Settings', 'Set the business details used across your workspace.')}
-    <div class="settings-grid"><section class="content-card settings-section"><h2>Business profile</h2><p>Some profile details are currently saved in this browser and are not yet synchronized to Supabase.</p><form id="settingsForm"><div class="form-grid"><div class="field"><label for="businessName">Business name</label><input id="businessName" name="name" maxlength="100" value="${escapeHTML(state.business.name)}" required></div><div class="field"><label for="currency">Currency</label><select id="currency" name="currency">${currencies}</select></div><div class="field"><label for="businessPhone">Phone</label><input id="businessPhone" name="phone" type="tel" maxlength="40" value="${escapeHTML(state.business.phone)}"></div><div class="field"><label for="businessEmail">Business email</label><input id="businessEmail" name="email" type="email" maxlength="120" value="${escapeHTML(state.business.email)}"></div></div><button class="btn btn-primary" type="submit">Save business details</button></form></section>
-    <section class="content-card settings-section"><h2>Data and integrations</h2><p>Core customer, quotation, invoice, project and expense records use your Supabase account. Payment recording is unavailable until a verified backend operation is configured; automated backups are not yet configured.</p><button class="btn btn-secondary" data-action="export">Export workspace data</button><div class="setup-callout"><strong>Integrations not configured</strong>Subscription checkout, M-Pesa, verified payment recording, email delivery and multi-user accounts are not configured.</div></section></div>`;
+    <div class="settings-grid"><section class="content-card settings-section"><h2>Business profile</h2><p>Your M-Pesa number is shown to customers in their invoices. Keep it up to date.</p><form id="settingsForm"><div class="form-grid"><div class="field"><label for="businessName">Business name</label><input id="businessName" name="name" maxlength="100" value="${escapeHTML(state.business.name)}" required></div><div class="field"><label for="currency">Currency</label><select id="currency" name="currency">${currencies}</select></div><div class="field"><label for="businessPhone">M-Pesa number for customer payments</label><input id="businessPhone" name="phone" type="tel" inputmode="tel" maxlength="20" value="${escapeHTML(state.business.phone)}" required></div><div class="field"><label for="businessEmail">Business email</label><input id="businessEmail" name="email" type="email" maxlength="120" value="${escapeHTML(state.business.email)}"></div></div><button class="btn btn-primary" type="submit">Save business details</button></form></section>
+    <section class="content-card settings-section"><h2>Data and integrations</h2><p>Customer project payments are sent directly to your M-Pesa number. FundiFlow does not hold these funds.</p><button class="btn btn-secondary" data-action="export">Export workspace data</button><div class="setup-callout"><strong>Payment safety</strong>Customer-submitted transaction codes remain pending until you confirm receipt in M-Pesa and verify them below.</div></section></div>
+    <section class="content-card settings-section"><h2>Customer payments awaiting verification</h2><p>Only verify after confirming the transaction in your M-Pesa messages or statement.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>M-Pesa code</th><th>Action</th></tr></thead><tbody>${pendingRows}</tbody></table></div></section>`;
 }
 
 function renderPage(page) {
@@ -818,42 +825,28 @@ async function refreshSubscriptionPage() {
 }
 
 function openSubscriptionCheckout(planName) {
-  const plan = subscriptionPlans.find(item =>
-    item.name === planName && item.name !== 'Free'
-  );
-  if (!plan) {
-    showToast('Choose a valid paid subscription plan.');
-    return;
-  }
-
+  const plan = subscriptionPlans.find(item => item.name === planName && item.name !== 'Free');
+  if (!plan) { showToast('Choose a valid paid subscription plan.'); return; }
   modalRoot.innerHTML = `
     <div class="modal-backdrop">
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="subscriptionCheckoutTitle">
-        <div class="modal-head">
-          <div>
-            <h2 id="subscriptionCheckoutTitle">Pay for ${escapeHTML(plan.name)}</h2>
-            <p>KES ${plan.price.toLocaleString('en-KE')} for one month using M-Pesa Express sandbox.</p>
-          </div>
-          <button class="modal-close" type="button" aria-label="Close">×</button>
+        <div class="modal-head"><div><h2 id="subscriptionCheckoutTitle">Pay for ${escapeHTML(plan.name)}</h2>
+          <p>KES ${plan.price.toLocaleString('en-KE')} per month · Pochi la Biashara</p></div>
+          <button class="modal-close" type="button" aria-label="Close" data-close-modal>×</button></div>
+        <div class="mpesa-payment-instructions">
+          <p><strong>Pay to FundiFlow</strong></p>
+          <div class="mpesa-number-line"><strong>0183486572</strong><button class="btn btn-secondary btn-small" type="button" data-copy-pochi>Copy number</button></div>
+          <ol><li>Open M-Pesa on your phone.</li><li>Select <strong>Pochi la Biashara</strong>.</li><li>Enter <strong>0183486572</strong>.</li><li>Enter <strong>KES ${plan.price.toLocaleString('en-KE')}</strong>.</li><li>Confirm the details and enter your M-Pesa PIN.</li></ol>
         </div>
         <form id="subscriptionCheckoutForm">
           <input type="hidden" name="plan" value="${escapeHTML(plan.name)}">
-          <div class="field">
-            <label for="subscriptionPhone">M-Pesa phone number</label>
-            <input id="subscriptionPhone" name="phone" type="tel" inputmode="tel"
-              autocomplete="tel" maxlength="24" placeholder="0712345678" required>
-          </div>
-          <p id="subscriptionCheckoutMessage" class="billing-feedback" role="status" aria-live="polite">
-            The PIN prompt will be sent to this number. Your plan remains unchanged until the payment is verified.
-          </p>
-          <div class="modal-actions">
-            <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
-            <button class="btn btn-primary" type="submit">Send M-Pesa prompt</button>
-          </div>
+          <div class="field"><label for="subscriptionReference">M-Pesa transaction code</label>
+            <input id="subscriptionReference" name="reference" type="text" maxlength="20" autocomplete="off" placeholder="e.g. QAB12CDE34" required></div>
+          <p id="subscriptionCheckoutMessage" class="billing-feedback" role="status" aria-live="polite">Your subscription will remain unchanged until the payment is checked and approved.</p>
+          <div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Submit payment reference</button></div>
         </form>
       </section>
     </div>`;
-  modalRoot.querySelector('#subscriptionPhone').focus();
 }
 
 async function handleSubscriptionCheckout(form) {
@@ -861,21 +854,17 @@ async function handleSubscriptionCheckout(form) {
   const message = form.querySelector('#subscriptionCheckoutMessage');
   button.disabled = true;
   message.classList.remove('is-error');
-  message.textContent = 'Creating a pending sandbox payment and requesting the M-Pesa prompt…';
-
+  message.textContent = 'Submitting your payment reference…';
   try {
     const result = await window.FundiFlowDB.startSubscriptionPayment(
-      form.elements.plan.value,
-      form.elements.phone.value
+      form.elements.plan.value, form.elements.reference.value.trim().toUpperCase()
     );
     modalRoot.innerHTML = '';
-    subscriptionStatusPolls = 0;
-    showToast(result.message || 'M-Pesa request is pending.');
+    showToast(result.message || 'Payment submitted for verification.');
     await refreshSubscriptionPage();
   } catch (error) {
-    message.textContent = error.message || 'Could not start the M-Pesa request.';
-    message.classList.add('is-error');
-    button.disabled = false;
+    message.textContent = error.message || 'Could not submit the payment reference.';
+    message.classList.add('is-error'); button.disabled = false;
   }
 }
 
@@ -1819,7 +1808,7 @@ async function revokeQuotationLinks(quotationId, button) {
   }
 }
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const nav = event.target.closest('[data-page]');
   if (nav) {
     event.preventDefault();
@@ -1829,7 +1818,16 @@ document.addEventListener('click', event => {
   const actionElement = event.target.closest('[data-action]');
   if (actionElement) {
     const action = actionElement.dataset.action;
-    if (action.startsWith('subscription-checkout:')) {
+    if (action.startsWith('verify-invoice-payment:')) {
+      const paymentId = action.slice('verify-invoice-payment:'.length);
+      actionElement.disabled = true;
+      try {
+        await window.FundiFlowDB.verifyCustomerInvoicePayment(paymentId);
+        await loadCloudCustomers();
+        renderPage('settings');
+        showToast('Payment verified and invoice balance updated.');
+      } catch (error) { actionElement.disabled = false; showToast(error.message || 'Could not verify payment.'); }
+    } else if (action.startsWith('subscription-checkout:')) {
       openSubscriptionCheckout(action.slice('subscription-checkout:'.length));
     } else if (action.startsWith('new:')) {
   newRecord(action.split(':')[1]);
@@ -1908,6 +1906,11 @@ document.addEventListener('keydown', event => {
 });
 
 modalRoot.addEventListener('click', event => {
+  if (event.target.closest('[data-copy-pochi]')) {
+    navigator.clipboard?.writeText('0183486572').then(() => showToast('Pochi number copied.')).catch(() => showToast('Copy unavailable; select the number manually.'));
+    return;
+  }
+  if (event.target.closest('[data-close-modal]')) { modalRoot.innerHTML = ''; return; }
   if (event.target.closest('[data-quote-send-confirm]')) {
     handleQuotationShareConfirm();
     return;
@@ -1975,10 +1978,17 @@ content.addEventListener('submit', async event => {
   if (event.target.id === 'settingsForm') {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.target).entries());
-    state.business = { ...state.business, ...values };
-    saveState();
-    renderPage('settings');
-    showToast('Business details saved.');
+    const phone = String(values.phone || '').replace(/[\s-]/g, '');
+    if (!/^(?:\+?254|0)[17]\d{8}$/.test(phone)) { showToast('Enter a valid Kenyan M-Pesa number.'); return; }
+    try {
+      const { data: updatedBusiness, error } = await window.supabaseClient.from('businesses').update({
+        business_name: values.name, phone, email: values.email || null
+      }).eq('id', window.fundiFlowBusinessId).select('id').maybeSingle();
+      if (error) throw error;
+      if (!updatedBusiness) throw new Error('Business details were not saved. Check your account permissions.');
+      state.business = { ...state.business, ...values, phone };
+      saveState(); renderPage('settings'); showToast('Business details saved to your account.');
+    } catch (error) { showToast(error.message || 'Could not save business details.'); }
   }
 });
 

@@ -40,6 +40,11 @@
         <label for="authBusinessName">Business name</label>
         <input id="authBusinessName" type="text" maxlength="100" placeholder="Your business name">
       </div>
+      <div id="businessMpesaField" class="field" hidden>
+        <label for="authBusinessMpesa">Business M-Pesa number (for customer payments)</label>
+        <input id="authBusinessMpesa" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="07XXXXXXXX">
+        <small>Customers will send project and invoice payments directly to this number.</small>
+      </div>
 
       <div id="authMessage" class="auth-message" role="status"></div>
 

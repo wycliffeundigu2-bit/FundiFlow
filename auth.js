@@ -38,6 +38,8 @@ function updateAuthMode() {
 
   document.getElementById('businessNameField').hidden = !isRegistering;
   document.getElementById('authBusinessName').required = isRegistering;
+  document.getElementById('businessMpesaField').hidden = !isRegistering;
+  document.getElementById('authBusinessMpesa').required = isRegistering;
 
   document.getElementById('authSubmit').textContent =
     isRegistering ? 'Create account' : 'Sign in';
@@ -82,19 +84,6 @@ function showSignInForm(message, isError = false) {
   showAuthMessage(message, isError);
 }
 
-
-// Keep constraint-validation feedback inside FundiFlow instead of browser popups.
-document.addEventListener('invalid', event => {
-  const form = event.target?.form;
-  if (form === authForm) {
-    event.preventDefault();
-    showAuthMessage('Please complete the required fields and check the email/password format.');
-  } else if (form === passwordResetForm) {
-    event.preventDefault();
-    passwordResetMessage.textContent = 'Please enter a valid password in both fields.';
-  }
-}, true);
-
 document.getElementById('authSwitch').addEventListener('click', () => {
   isRegistering = !isRegistering;
   updateAuthMode();
@@ -105,8 +94,7 @@ forgotPasswordButton.addEventListener('click', async () => {
   const email = emailInput.value.trim();
 
   if (!emailInput.checkValidity() || !email) {
-    showAuthMessage('Enter a valid email address to request a password reset.');
-    emailInput.focus();
+    emailInput.reportValidity();
     return;
   }
 
@@ -199,6 +187,9 @@ async function setBusinessDetails(business) {
   window.fundiFlowBusinessId = business.id;
   window.resetWorkspaceState?.();
   state.business.name = business.business_name || 'My business';
+  state.business.phone = business.phone || '';
+  state.business.email = business.email || '';
+  saveState();
 
   if (!window.loadCloudCustomers) {
     throw new Error('Cloud workspace loading is unavailable.');
@@ -226,7 +217,8 @@ async function ensureBusiness(user) {
         await supabaseClient
           .from('businesses')
           .update({
-            business_name: user.user_metadata.business_name
+            business_name: user.user_metadata.business_name,
+            phone: user.user_metadata?.business_phone || existingBusiness.phone || null
           })
           .eq('owner_id', user.id)
           .select()
@@ -242,6 +234,7 @@ async function ensureBusiness(user) {
 
   const businessName =
     user.user_metadata?.business_name || 'My business';
+  const businessPhone = user.user_metadata?.business_phone || null;
 
   const { data: newBusiness, error: insertError } =
     await supabaseClient
@@ -249,6 +242,7 @@ async function ensureBusiness(user) {
       .insert({
         owner_id: user.id,
         business_name: businessName,
+        phone: businessPhone,
         email: user.email
       })
       .select()
@@ -265,6 +259,7 @@ authForm.addEventListener('submit', async (event) => {
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPassword').value;
   const businessName = document.getElementById('authBusinessName').value.trim();
+  const businessPhone = document.getElementById('authBusinessMpesa').value.trim();
 
   const submitButton = document.getElementById('authSubmit');
   submitButton.disabled = true;
@@ -275,13 +270,17 @@ authForm.addEventListener('submit', async (event) => {
       if (!businessName) {
         throw new Error('Please enter your business name.');
       }
+      if (!businessPhone || !/^(?:\+?254|0)[17]\d{8}$/.test(businessPhone.replace(/[\s-]/g, ''))) {
+        throw new Error('Enter a valid Kenyan M-Pesa mobile number, e.g. 0712345678, 0112345678 or +254712345678.');
+      }
 
       const { data, error } = await supabaseClient.auth.signUp({
         email,
         password,
         options: {
           data: {
-            business_name: businessName
+            business_name: businessName,
+            business_phone: businessPhone.replace(/[\s-]/g, '')
           }
         }
       });

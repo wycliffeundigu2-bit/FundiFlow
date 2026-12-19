@@ -1,16 +1,63 @@
-FUNDIFLOW QUOTATION PORTAL + FAMILY PROMO UPDATE
+FUNDIFLOW M-PESA / POCHI UPDATE
 
-1. In Supabase SQL Editor, run SUPABASE-PROMO-CODE-SETUP.sql (included at the package root).
-2. Upload the contents of the site/ folder to the ROOT of your GitHub repository, replacing the matching files.
-3. Commit and push. Netlify should deploy automatically.
-4. Sign in to FundiFlow, open Subscription & billing, enter the family promo code in the input, and redeem it. Confirm the page reports Business / active.
-5. Test quotation delivery with a test customer: Send to Customer Portal should create a private portal link and show a Copy portal link action. It must not open WhatsApp.
+WHAT THIS UPDATE ADDS
+1. Subscription checkout uses FundiFlow Pochi la Biashara number 0183486572.
+   The customer selects a plan, follows the Pochi instructions, then submits the M-Pesa receipt code.
+   The plan is NOT activated by submitting a code. The FundiFlow administrator verifies the receipt first.
+2. Business registration now requires a Kenyan mobile M-Pesa number. It is stored in businesses.phone.
+   Existing fundis can update this number under Settings > Business profile.
+3. Customer portal invoices have a Pay button. It opens an in-page modal with Pay Partially / Pay in Full,
+   the fundi's M-Pesa number, Send Money instructions, amount and M-Pesa receipt-code submission.
+4. Customer invoice payments are created as unverified. They do not increase invoice amount_paid until the
+   fundi confirms receipt using Settings > Customer payments awaiting verification.
+5. Publishing a Draft quotation through the existing customer link flow now changes it to Sent.
+   Opening the portal changes Sent to Viewed; customer Accept / Reject continues to be recorded.
 
-PROMO IMPLEMENTATION
-- The frontend calls the authenticated Supabase RPC public.redeem_founder_code(p_code).
-- KINGSLEY grants the Business tier to the signed-in user's business with a far-future end date.
-- No email/account whitelist is used; each signed-in business can redeem the code.
-- Do not expose a Supabase service_role key in frontend files.
+DEPLOY IN THIS ORDER
 
-CUSTOMER PORTAL NOTE
-The website now requests a quotation portal link without launching WhatsApp. If the deployed customer-portal Edge Function still rejects publishing when a customer's phone is unverified or missing, its create_quotation_link action must be updated server-side to create a portal link using the authenticated business_id + quotation_id + customer_id only, without requiring a phone or WhatsApp confirmation. The Edge Function source was not included in the project files available for this update, so that server-side behavior must be tested after deployment.
+A. DATABASE
+1. Open Supabase Dashboard > SQL Editor.
+2. Run SUPABASE-M-PESA-SETUP.sql.
+3. Confirm it completes successfully before deploying the Edge Functions.
+
+B. EDGE FUNCTIONS
+1. Replace the deployed customer-portal Edge Function with:
+   supabase/functions/customer-portal/index.ts
+2. Create and deploy a new Edge Function named subscription-payment using:
+   supabase/functions/subscription-payment/index.ts
+3. Keep the existing Supabase environment secrets configured: SUPABASE_URL,
+   SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY.
+4. Do not put the service-role key in website files. Do not disable JWT verification as a workaround.
+
+C. WEBSITE
+1. Merge the contents of site/ into the ROOT of the existing GitHub website repository, replacing matching files.
+2. Keep your existing supabase-config.js and any existing aurora.css file. They are intentionally not included
+   because they are environment/project-specific and must not be overwritten.
+3. Commit and push to GitHub. Netlify should deploy automatically from the connected repository.
+
+D. FIRST TEST
+1. Register a test business with its own M-Pesa number, or update an existing business under Settings.
+2. Create an invoice and open its customer portal link.
+3. Press Pay, test both Pay Partially and Pay in Full, and submit a test receipt reference.
+4. Confirm the payment appears as pending in the fundi workspace. Verify it only after checking the actual
+   M-Pesa transaction. Confirm invoice amount_paid changes only after verification.
+5. Test subscription checkout. Pay KES 100 / 300 / 700 to FundiFlow Pochi number 0183486572 and submit
+   the receipt code. The plan remains unchanged until the administrator completes the manual verification.
+
+SUBSCRIPTION RECEIPT VERIFICATION
+The administrator checks the Pochi wallet / statement, then runs VERIFY-SUBSCRIPTION-PAYMENT.sql in SQL Editor.
+First copy the correct pending submission UUID from the SELECT query at the top of that file, replace
+PASTE-SUBMISSION-UUID-HERE, and run it. Never approve based only on a customer-entered transaction code.
+
+PAYMENT LIMITATION
+This is a manual Pochi / M-Pesa Send Money flow. It does not claim to launch an STK push or pre-fill the
+M-Pesa app. Standard website links cannot safely guarantee pre-filled Pochi recipient and amount. Customers
+complete the Send Money steps in M-Pesa and enter the receipt reference back in FundiFlow.
+
+IMPORTANT
+- FundiFlow subscription payments and project invoice payments are separate.
+- Subscription funds go to FundiFlow Pochi number 0183486572.
+- Project invoice funds go directly to the fundi's own registered M-Pesa number.
+- Unverified payments are excluded from revenue and invoice paid totals.
+- Existing customers whose businesses have no phone value must add their M-Pesa number in Settings before
+  their customer portal displays the Pay button.

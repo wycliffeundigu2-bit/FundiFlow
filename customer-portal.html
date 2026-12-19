@@ -98,6 +98,104 @@ function money(amount) {
   return 'KSh ' + Number(amount || 0).toLocaleString('en-KE');
 }
 
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>\"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[char]));
+}
+
+let portalBusiness = null;
+let activeInvoiceForPayment = null;
+let paymentChoice = 'full';
+
+function closeInvoicePaymentModal() {
+  document.getElementById('invoicePaymentModal')?.remove();
+}
+
+function openInvoicePaymentModal(invoice) {
+  const total = Number(invoice.amount || 0);
+  const paid = Number(invoice.amount_paid || 0);
+  const balance = Math.max(0, total - paid);
+  if (!portalBusiness?.phone) {
+    document.getElementById('portalMessage').textContent = 'This business has not added its M-Pesa number yet. Please contact the fundi.';
+    return;
+  }
+  activeInvoiceForPayment = invoice;
+  paymentChoice = 'full';
+  const modal = document.createElement('div');
+  modal.id = 'invoicePaymentModal';
+  modal.className = 'payment-modal-backdrop';
+  modal.innerHTML = `
+    <section class="payment-modal" role="dialog" aria-modal="true" aria-labelledby="invoicePaymentTitle">
+      <button class="payment-modal-close" type="button" aria-label="Close" data-payment-close>×</button>
+      <span class="payment-eyebrow">SECURE PAYMENT INSTRUCTIONS</span>
+      <h2 id="invoicePaymentTitle">Pay invoice ${escapeHTML(invoice.invoice_number || '')}</h2>
+      <p class="payment-balance">Outstanding balance <strong>${money(balance)}</strong></p>
+      <div class="payment-choice-grid">
+        <button type="button" class="payment-choice active" data-payment-choice="full"><strong>Pay in Full</strong><span>${money(balance)}</span></button>
+        <button type="button" class="payment-choice" data-payment-choice="partial"><strong>Pay Partially</strong><span>Choose an amount</span></button>
+      </div>
+      <div class="field payment-amount-field" hidden><label for="invoicePaymentAmount">Amount to pay (KES)</label><input id="invoicePaymentAmount" type="number" min="1" max="${balance}" step="1" inputmode="numeric" placeholder="Enter amount"></div>
+      <div class="mpesa-recipient"><div><small>SEND MONEY TO THIS M-PESA NUMBER</small><strong id="invoiceMpesaNumber">${escapeHTML(portalBusiness.phone)}</strong></div><button type="button" class="copy-mpesa" data-copy-invoice-number>Copy</button></div>
+      <ol class="payment-steps"><li>Open the M-Pesa app or SIM Toolkit.</li><li>Select <strong>Send Money</strong>.</li><li>Enter the fundi's number shown above.</li><li>Enter the amount shown below.</li><li>Confirm the recipient and enter your M-Pesa PIN.</li></ol>
+      <p class="payment-amount-summary">Amount to send: <strong id="invoicePaymentAmountSummary">${money(balance)}</strong></p>
+      <form id="invoicePaymentReferenceForm">
+        <div class="field"><label for="invoiceMpesaReference">M-Pesa transaction code</label><input id="invoiceMpesaReference" name="reference" type="text" maxlength="20" autocomplete="off" placeholder="e.g. QAB12CDE34" required></div>
+        <p class="payment-disclaimer">Your payment will appear as pending until the fundi confirms it. Do not submit a code before completing the M-Pesa payment.</p>
+        <p id="invoicePaymentFeedback" class="payment-feedback" role="status" aria-live="polite"></p>
+        <button class="payment-submit" type="submit">Submit payment reference</button>
+      </form>
+    </section>`;
+  document.body.appendChild(modal);
+  modal.addEventListener('click', event => {
+    if (event.target === modal || event.target.closest('[data-payment-close]')) { closeInvoicePaymentModal(); return; }
+    const choice = event.target.closest('[data-payment-choice]');
+    if (choice) {
+      paymentChoice = choice.dataset.paymentChoice;
+      modal.querySelectorAll('[data-payment-choice]').forEach(button => button.classList.toggle('active', button === choice));
+      modal.querySelector('.payment-amount-field').hidden = paymentChoice !== 'partial';
+      const amount = paymentChoice === 'full' ? balance : Number(modal.querySelector('#invoicePaymentAmount').value || 0);
+      modal.querySelector('#invoicePaymentAmountSummary').textContent = amount > 0 ? money(amount) : 'Enter an amount';
+    }
+    if (event.target.closest('[data-copy-invoice-number]')) {
+      navigator.clipboard?.writeText(portalBusiness.phone).then(() => {
+        modal.querySelector('[data-copy-invoice-number]').textContent = 'Copied';
+      }).catch(() => { modal.querySelector('[data-copy-invoice-number]').textContent = portalBusiness.phone; });
+    }
+  });
+  modal.querySelector('#invoicePaymentAmount')?.addEventListener('input', event => {
+    modal.querySelector('#invoicePaymentAmountSummary').textContent = event.target.value ? money(event.target.value) : 'Enter an amount';
+  });
+  modal.querySelector('#invoicePaymentReferenceForm').addEventListener('submit', submitInvoicePayment);
+}
+
+async function submitInvoicePayment(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const modal = document.getElementById('invoicePaymentModal');
+  const button = form.querySelector('[type="submit"]');
+  const feedback = modal.querySelector('#invoicePaymentFeedback');
+  const invoice = activeInvoiceForPayment;
+  const balance = Math.max(0, Number(invoice.amount || 0) - Number(invoice.amount_paid || 0));
+  const amount = paymentChoice === 'full' ? balance : Number(modal.querySelector('#invoicePaymentAmount').value);
+  const reference = form.elements.reference.value.trim().toUpperCase();
+  if (!Number.isFinite(amount) || amount <= 0 || amount > balance) { feedback.textContent = 'Enter an amount greater than zero and no more than the outstanding balance.'; return; }
+  if (!/^[A-Z0-9]{6,20}$/.test(reference)) { feedback.textContent = 'Enter a valid M-Pesa transaction code.'; return; }
+  button.disabled = true; feedback.textContent = 'Submitting payment for verification…';
+  try {
+    const token = new URLSearchParams(window.location.search).get('token');
+    const { data, error } = await window.supabaseClient.functions.invoke('customer-portal', {
+      body: { action: 'submit_invoice_payment', token, invoice_id: invoice.id, amount, transaction_reference: reference }
+    });
+    if (error) throw error;
+    if (!data?.success) throw new Error(data?.error || 'Payment reference could not be submitted.');
+    closeInvoicePaymentModal();
+    await loadCustomerPortal();
+    document.getElementById('portalMessage').textContent = data.message || 'Payment reference submitted. It will be added to your invoice after the fundi verifies it.';
+  } catch (error) {
+    feedback.textContent = error.message || 'Could not submit the payment reference.';
+    button.disabled = false;
+  }
+}
+
 function showEmpty(id, message) {
   document.getElementById(id).innerHTML =
     '<p class="empty">' + message + '</p>';
@@ -308,27 +406,26 @@ function displayQuotations(records) {
 function displayInvoices(records) {
   const container = document.getElementById('invoices');
   container.replaceChildren();
-
-  if (!records.length) {
-    showEmpty('invoices', 'No invoices available yet.');
-    return;
-  }
-
+  if (!records.length) { showEmpty('invoices', 'No invoices available yet.'); return; }
   records.forEach(invoice => {
-    addRecord(container,
-      invoice.invoice_number || 'Invoice',
-      [
-        'Description: ' + (invoice.title || 'Not specified'),
-        'Total: ' + money(invoice.amount),
-        'Paid: ' + money(invoice.amount_paid),
-        'Balance: ' + money(
-          Math.max(0, Number(invoice.amount || 0) -
-          Number(invoice.amount_paid || 0))
-        ),
-        'Due date: ' + (invoice.due_date || 'Not specified')
-      ],
-      invoice.status || 'Pending'
-    );
+    const article = document.createElement('article');
+    article.className = 'record invoice-record';
+    const heading = document.createElement('h4');
+    heading.textContent = invoice.invoice_number || 'Invoice'; article.appendChild(heading);
+    const paid = Number(invoice.amount_paid || 0);
+    const balance = Math.max(0, Number(invoice.amount || 0) - paid);
+    [
+      'Description: ' + (invoice.title || 'Not specified'),
+      'Total: ' + money(invoice.amount),
+      'Paid: ' + money(paid),
+      'Balance: ' + money(balance),
+      'Due date: ' + (invoice.due_date || 'Not specified')
+    ].forEach(detail => { const p = document.createElement('p'); p.textContent = detail; article.appendChild(p); });
+    const status = document.createElement('span'); status.className = 'status'; status.textContent = invoice.status || (balance <= 0 ? 'Paid' : 'Pending'); article.appendChild(status);
+    if (balance > 0 && !['Draft', 'Cancelled'].includes(invoice.status) && portalBusiness?.phone) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'portal-pay-button'; button.textContent = 'Pay'; button.addEventListener('click', () => openInvoicePaymentModal(invoice)); article.appendChild(button);
+    }
+    container.appendChild(article);
   });
 }
 
@@ -358,24 +455,20 @@ function displayPayments(records) {
   const container = document.getElementById('payments');
   container.replaceChildren();
 
-  const verifiedPayments = records.filter(payment => payment.verified === true);
-  if (!verifiedPayments.length) {
-    showEmpty('payments', 'No verified payments available yet.');
+  if (!records.length) {
+    showEmpty('payments', 'No payments have been submitted yet.');
     return;
   }
-
-  verifiedPayments.forEach(payment => {
+  records.forEach(payment => {
     addRecord(container,
       'Payment',
       [
         'Amount: ' + money(payment.amount),
         'Method: ' + (payment.payment_method || 'Not specified'),
         'Reference: ' + (payment.transaction_reference || 'Not specified'),
-        'Date: ' + (payment.created_at
-          ? new Date(payment.created_at).toLocaleDateString()
-          : 'Not specified')
+        'Date: ' + (payment.created_at ? new Date(payment.created_at).toLocaleDateString() : 'Not specified')
       ],
-      'Verified'
+      payment.verified === true ? 'Verified' : 'Pending fundi verification'
     );
   });
 }
@@ -541,6 +634,7 @@ async function loadCustomerPortal() {
       );
     }
 
+    portalBusiness = data.business || null;
     const quotations = data.quotations || [];
     const invoices = data.invoices || [];
     const projects = data.projects || [];

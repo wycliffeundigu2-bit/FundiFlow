@@ -349,8 +349,19 @@ async function load(type) {
     return data;
   }
 
-  function startSubscriptionPayment(plan, phone) {
-    return invokeSubscriptionFunction('mpesa-stk-push', { plan, phone });
+  function startSubscriptionPayment(plan, transactionReference) {
+    return invokeSubscriptionFunction('subscription-payment', {
+      action: 'submit', plan, transaction_reference: transactionReference
+    });
+  }
+
+  async function verifyCustomerInvoicePayment(paymentId) {
+    const { data, error } = await client().rpc('verify_customer_invoice_payment', {
+      p_payment_id: paymentId
+    });
+    if (error) throw error;
+    if (!data || data.success !== true) throw new Error(data?.error || 'Payment could not be verified.');
+    return data;
   }
 
   function loadSubscriptionStatus() {
@@ -436,6 +447,7 @@ async function load(type) {
     update,
     remove,
     startSubscriptionPayment,
+    verifyCustomerInvoicePayment,
     loadSubscriptionStatus,
     redeemFounderCode,
     createQuotationShareLink,
