@@ -1,0 +1,1781 @@
+const STORAGE_KEY = 'fundiflow.workspace.v1';
+
+const emptyState = () => ({
+  business: { name: 'My business', currency: 'KES', phone: '', email: '' },
+  customers: [], quotations: [], invoices: [], payments: [], projects: [], expenses: []
+});
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && typeof saved === 'object') return { ...emptyState(), ...saved, business: { ...emptyState().business, ...(saved.business || {}) } };
+  } catch (error) {
+    console.warn('FundiFlow could not read saved workspace data.', error);
+  }
+  return emptyState();
+}
+
+let state = loadState();
+let toastTimer;
+let subscriptionStatusPolls = 0;
+let subscriptionStatusTimer = null;
+const content = document.getElementById('pageContent');
+const modalRoot = document.getElementById('modalRoot');
+const toast = document.getElementById('toast');
+const currencyOptions = ['KES', 'USD', 'UGX', 'TZS'];
+const pages = {
+  dashboard: 'Overview', customers: 'Customers', quotations: 'Quotations', invoices: 'Invoices',
+  projects: 'Projects', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings'
+};
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const name = document.getElementById('businessNameSide');
+    if (name) name.textContent = state.business.name || 'My business';
+  } catch (error) {
+    showToast('Could not save. Your browser storage may be full or disabled.');
+  }
+}
+
+window.resetWorkspaceState = function () {
+  state = emptyState();
+  renderPage(currentPage);
+};
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+}
+
+function money(value) {
+  const amount = Number(value) || 0;
+  try {
+    return new Intl.NumberFormat('en-KE', { style: 'currency', currency: state.business.currency || 'KES', maximumFractionDigits: 2 }).format(amount);
+  } catch {
+    return `${state.business.currency || 'KES'} ${amount.toFixed(2)}`;
+  }
+}
+
+function dateLabel(value) {
+  if (!value) return '—';
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? escapeHTML(value) : date.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function makeId() {
+  return window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+}
+
+
+let currentPage = 'dashboard';
+
+function confirmInApp(message, confirmLabel = 'Continue') {
+  return new Promise(resolve => {
+    if (!modalRoot) return resolve(false);
+    const previous = modalRoot.innerHTML;
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop app-confirm-backdrop" data-confirm-backdrop>
+        <section class="modal app-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage">
+          <div class="modal-head"><div><span class="eyebrow">PLEASE CONFIRM</span><h2 id="appConfirmTitle">Are you sure?</h2></div></div>
+          <p id="appConfirmMessage" class="app-confirm-message"></p>
+          <div class="modal-actions"><button type="button" class="btn btn-secondary" data-confirm-cancel>Cancel</button><button type="button" class="btn btn-primary" data-confirm-accept></button></div>
+        </section>
+      </div>`;
+    modalRoot.querySelector('#appConfirmMessage').textContent = message;
+    modalRoot.querySelector('[data-confirm-accept]').textContent = confirmLabel;
+    let settled = false;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', escapeHandler);
+      modalRoot.innerHTML = previous;
+      resolve(value);
+    };
+    const escapeHandler = event => {
+      if (event.key === 'Escape') finish(false);
+    };
+    modalRoot.querySelector('[data-confirm-cancel]').addEventListener('click', () => finish(false));
+    modalRoot.querySelector('[data-confirm-accept]').addEventListener('click', () => finish(true));
+    modalRoot.querySelector('[data-confirm-backdrop]').addEventListener('click', event => {
+      if (event.target.matches('[data-confirm-backdrop]')) finish(false);
+    });
+    document.addEventListener('keydown', escapeHandler);
+    modalRoot.querySelector('[data-confirm-cancel]').focus();
+  });
+}
+
+// Keep browser constraint-validation popups out of the workspace.
+document.addEventListener('invalid', event => {
+  const form = event.target?.form;
+  if (!form || form.id === 'authForm' || form.id === 'passwordResetForm') return;
+  event.preventDefault();
+  const fieldName = event.target?.labels?.[0]?.textContent?.trim() || event.target?.getAttribute('aria-label') || 'this field';
+  showToast(`Please check ${fieldName} and try again.`);
+}, true);
+
+function validateFormInApp(form) {
+  if (form.checkValidity()) return true;
+  const invalid = form.querySelector(':invalid');
+  const label = invalid?.labels?.[0]?.textContent?.trim() || invalid?.getAttribute('aria-label') || invalid?.name || 'a required field';
+  showToast(`Please check ${label} and try again.`);
+  invalid?.focus();
+  return false;
+}
+
+function setPage(page) {
+  if (!pages[page]) return;
+
+  if (page === 'subscription') {
+    subscriptionStatusPolls = 0;
+    clearTimeout(subscriptionStatusTimer);
+  }
+
+  currentPage = page;
+
+  document.querySelectorAll('.nav-link').forEach(link =>
+    link.classList.toggle('active', link.dataset.page === page)
+  );
+
+  document.getElementById('pageCrumb').textContent = pages[page];
+  document.getElementById('sidebar').classList.remove('open');
+  document.querySelector('.app-shell').classList.remove('nav-open');
+  document.getElementById('mobileMenu').setAttribute('aria-expanded', 'false');
+
+  renderPage(page);
+}
+
+function heading(title, description, action = '') {
+  return `<div class="page-heading"><div><span class="eyebrow">FUNDIFLOW WORKSPACE</span><h1>${title}</h1><p>${description}</p></div>${action ? `<div class="heading-actions">${action}</div>` : ''}</div>`;
+}
+
+function button(label, action, style = 'primary') {
+  return `<button class="btn btn-${style}" data-action="${action}">${label}</button>`;
+}
+
+function statCard(label, value, note, icon) {
+  return `<article class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${note}</div></article>`;
+}
+
+function statusTag(value) {
+  const clean = String(value || 'Draft').toLowerCase().replace(/\s+/g, '-');
+  return `<span class="status ${escapeHTML(clean)}">${escapeHTML(value || 'Draft')}</span>`;
+}
+
+function customerName(id) {
+  return state.customers.find(customer => customer.id === id)?.name || 'Customer not found';
+}
+
+function isVerifiedPayment(payment) {
+  return payment.verified === true;
+}
+
+function normalizeWhatsAppPhone(value) {
+  const cleaned = String(value || '').trim().replace(/[^\d+]/g, '');
+  let digits;
+
+  if (cleaned.startsWith('+')) digits = cleaned.slice(1);
+  else if (cleaned.startsWith('00')) digits = cleaned.slice(2);
+  else digits = cleaned;
+
+  if (/^0[17]\d{8}$/.test(digits)) digits = `254${digits.slice(1)}`;
+  else if (/^[17]\d{8}$/.test(digits)) digits = `254${digits}`;
+
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
+}
+
+function isCustomerPhoneVerified(customer) {
+  const normalizedPhone = normalizeWhatsAppPhone(customer?.phone);
+  return Boolean(
+    normalizedPhone &&
+    customer?.phoneVerificationStatus === 'verified' &&
+    customer?.phoneVerifiedAt &&
+    customer?.phoneVerifiedNumber === normalizedPhone
+  );
+}
+
+function updateQuotationList(quotations) {
+  state.quotations = quotations;
+  saveState();
+  if (currentPage === 'quotations') renderPage('quotations');
+}
+
+
+function renderDashboard() {
+  const activeInvoices = state.invoices.filter(invoice =>
+    !['Draft', 'Cancelled'].includes(invoice.status)
+  );
+  const invoiced = activeInvoices.reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
+  const outstanding = activeInvoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amount) - Number(invoice.paid || 0)), 0);
+  const verifiedPayments = state.payments.filter(isVerifiedPayment);
+  const collected = verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  const expenses = state.expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  const activeProjects = state.projects.filter(project => !['Completed', 'Cancelled'].includes(project.status)).length;
+  const pendingQuotations = state.quotations.filter(quotation =>
+    !['Accepted', 'Rejected', 'Expired', 'Cancelled'].includes(quotation.status)
+  ).length;
+  const recent = [...state.invoices].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 5);
+  const activities = [
+    ...state.invoices.map(record => ({
+      label: 'Invoice created',
+      detail: `${record.number || 'Invoice'} · ${customerName(record.customerId)}`,
+      amount: Number(record.amount || 0),
+      date: record.createdAt,
+      icon: '▧'
+    })),
+    ...state.quotations.map(record => ({
+      label: 'Quotation created',
+      detail: `${record.number || 'Quotation'} · ${customerName(record.customerId)}`,
+      amount: Number(record.amount || 0),
+      date: record.createdAt,
+      icon: '▤'
+    })),
+    ...state.projects.map(record => ({
+      label: 'Project created',
+      detail: record.title || 'Project',
+      amount: null,
+      date: record.createdAt,
+      icon: '▣'
+    })),
+    ...state.expenses.map(record => ({
+      label: 'Expense recorded',
+      detail: record.title || record.category || 'Expense',
+      amount: Number(record.amount || 0),
+      date: record.createdAt || record.date,
+      icon: '↘'
+    })),
+    ...verifiedPayments.map(record => ({
+      label: 'Payment recorded',
+      detail: record.method || record.reference || 'Verified customer payment',
+      amount: Number(record.amount || 0),
+      date: record.createdAt || record.date,
+      icon: '↗'
+    }))
+  ].filter(activity => activity.date)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5);
+
+  const activityRows = activities.length
+    ? activities.map(activity => {
+      const date = new Date(activity.date);
+      const dateText = Number.isNaN(date.getTime())
+        ? ''
+        : date.toLocaleDateString('en-KE', { day: 'numeric', month: 'short' });
+      return `<li class="activity-item"><span class="activity-icon" aria-hidden="true">${activity.icon}</span><span class="activity-copy"><strong>${escapeHTML(activity.label)}</strong><small>${escapeHTML(activity.detail)} · ${escapeHTML(dateText)}</small></span>${activity.amount === null ? '' : `<span class="activity-amount">${money(activity.amount)}</span>`}</li>`;
+    }).join('')
+    : '<li class="empty-row">Recent records will appear here.</li>';
+
+  const projectRows = state.projects
+    .filter(project => !['Completed', 'Cancelled'].includes(project.status))
+    .slice(0, 4)
+    .map(project => `<li class="project-pulse-item"><span class="activity-icon" aria-hidden="true">▣</span><span class="project-pulse-copy"><strong>${escapeHTML(project.title || 'Project')}</strong><small>Due ${escapeHTML(dateLabel(project.dueDate))}</small></span>${statusTag(project.status)}</li>`)
+    .join('') || '<li class="empty-row">No active projects yet.</li>';
+
+  const months = [];
+  for (let offset = 5; offset >= 0; offset--) {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - offset);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const payments = verifiedPayments
+      .filter(payment => String(payment.date || payment.createdAt || '').slice(0, 7) === key)
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const billed = activeInvoices
+      .filter(invoice => String(invoice.createdAt || '').slice(0, 7) === key)
+      .reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0);
+    months.push({
+      label: date.toLocaleDateString('en', { month: 'short' }),
+      payments,
+      billed
+    });
+  }
+  const max = Math.max(
+    ...months.flatMap(month => [month.payments, month.billed]),
+    1
+  );
+  const chart = months.map(month => `<div class="chart-column" title="${escapeHTML(month.label)}: billed ${escapeHTML(money(month.billed))}, received ${escapeHTML(money(month.payments))}"><span class="bar billed" style="height:${month.billed ? Math.max(5, month.billed / max * 100) : 3}%"></span><span class="bar primary" style="height:${month.payments ? Math.max(5, month.payments / max * 100) : 3}%"></span></div>`).join('');
+  const rows = recent.length ? recent.map(invoice => `<tr><td>${escapeHTML(invoice.number)}</td><td>${escapeHTML(customerName(invoice.customerId))}</td><td>${money(invoice.amount)}</td><td>${statusTag(invoice.status)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty-row">No invoices yet. Create your first invoice to get started.</td></tr>';
+  return `${heading('Your business at a glance', `A clear view of ${escapeHTML(state.business.name || 'your business')}.`, button('+ New invoice', 'new:invoices'))}
+    <div class="stats-grid">${statCard('Total billed', money(invoiced), 'Invoice totals, including unpaid amounts', '▤')}${statCard('Verified payments', money(collected), 'Unverified entries are excluded', '↗')}${statCard('Outstanding', money(outstanding), 'Remaining invoice balances', '▧')}${statCard('Total expenses', money(expenses), 'From recorded expense entries', '↘')}${statCard('Estimated profit', money(collected - expenses), 'Verified payments minus expenses', '◈')}${statCard('Active projects', activeProjects, 'Planned or in progress', '▣')}${statCard('Pending quotations', pendingQuotations, 'Awaiting a final decision', '◷')}</div>
+    <div class="dashboard-grid"><section class="panel"><div class="panel-header"><div><h2>Revenue overview</h2><p>Invoice totals compared with verified payments</p></div><div class="revenue-summary"><strong>${money(collected)}</strong></div></div><div class="chart-wrap">${chart}</div><div class="chart-labels">${months.map(month => `<span>${escapeHTML(month.label)}</span>`).join('')}</div><div class="chart-legend"><span><i class="legend-billed"></i>Billed</span><span><i></i>Verified payments</span></div></section>
+    <section class="panel"><div class="panel-header"><div><h2>Quick actions</h2><p>Keep your work moving</p></div></div><div class="quick-list"><button class="quick-action" data-action="new:customers"><span class="quick-icon">♙</span><span><strong>Add a customer</strong><small>Keep contact details in one place</small></span></button><button class="quick-action" data-action="new:quotations"><span class="quick-icon">▤</span><span><strong>Create a quotation</strong><small>Prepare a clear price proposal</small></span></button><button class="quick-action" data-action="new:projects"><span class="quick-icon">▣</span><span><strong>Start a project</strong><small>Track upcoming work</small></span></button></div></section></div>
+    <div class="dashboard-grid dashboard-grid-even"><section class="panel"><div class="panel-header"><div><h2>Recent activity</h2><p>Latest records in this workspace</p></div></div><ul class="activity-list">${activityRows}</ul></section><section class="panel"><div class="panel-header"><div><h2>Project pulse</h2><p>Status and due dates from active projects</p></div><button class="text-link" data-page="projects">View projects</button></div><ul class="project-pulse-list">${projectRows}</ul></section></div>
+    <section class="panel"><div class="panel-header"><div><h2>Recent invoices</h2><p>Your latest billing activity</p></div><button class="text-link" data-page="invoices">View invoices →</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
+const statusOptions = {
+  quotations: ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'],
+  invoices: ['Draft', 'Sent', 'Overdue', 'Cancelled'],
+  projects: ['Planned', 'In Progress', 'On Hold', 'Completed', 'Cancelled']
+};
+
+const configs = {
+  customers: { title: 'Customers', description: 'Manage customer contacts and keep important details together.', singular: 'customer', fields: ['name', 'email', 'phone', 'address'], columns: [['name', 'Customer'], ['email', 'Email'], ['phone', 'Phone'], ['phoneVerificationStatus', 'WhatsApp verification'], ['phoneVerifiedAt', 'Verified on'], ['address', 'Address']] },
+  quotations: { title: 'Quotations', description: 'Prepare and track price proposals for your customers.', singular: 'quotation', fields: ['customerId', 'title', 'amount', 'validUntil', 'notes'], columns: [['number', 'Quote'], ['customerId', 'Customer'], ['title', 'Description'], ['itemization', 'Details'], ['amount', 'Amount'], ['validUntil', 'Valid until'], ['status', 'Status'], ['rejectionReason', 'Rejection reason'], ['respondedAt', 'Responded at']] },
+  invoices: { title: 'Invoices', description: 'Track invoices; payment status changes require verified payment processing.', singular: 'invoice', fields: ['customerId', 'title', 'amount', 'dueDate', 'notes'], columns: [['number', 'Invoice'], ['customerId', 'Customer'], ['title', 'Description'], ['amount', 'Amount'], ['dueDate', 'Due date'], ['status', 'Status']] },
+  projects: { title: 'Projects', description: 'Organize work, customers, deadlines and project budgets.', singular: 'project', fields: ['title', 'customerId', 'status', 'startDate', 'dueDate', 'budget'], columns: [['title', 'Project'], ['customerId', 'Customer'], ['status', 'Status'], ['startDate', 'Start'], ['dueDate', 'Due'], ['budget', 'Budget']] },
+  expenses: { title: 'Expenses', description: 'Keep a simple record of business and project costs.', singular: 'expense', fields: ['title', 'category', 'amount', 'date', 'projectId', 'notes'], columns: [['title', 'Expense'], ['category', 'Category'], ['projectId', 'Project'], ['date', 'Date'], ['amount', 'Amount']] }
+};
+
+function displayValue(type, key, item) {
+  const value = item[key];
+  if (key === 'customerId') return escapeHTML(customerName(value));
+  if (key === 'projectId') return escapeHTML(state.projects.find(project => project.id === value)?.title || '—');
+  if (key === 'phoneVerificationStatus') {
+    return isCustomerPhoneVerified(item) ? 'Verified' : 'Unverified';
+  }
+  if (key === 'phoneVerifiedAt') {
+    return isCustomerPhoneVerified(item) && value
+      ? dateLabel(String(value).slice(0, 10))
+      : '—';
+  }
+  if (key === 'amount' || key === 'budget') return money(value);
+  if (key === 'itemization') {
+    const itemCount = Array.isArray(item.items) ? item.items.length : 0;
+    return itemCount
+      ? `<span class="quote-item-count">${itemCount} ${itemCount === 1 ? 'item' : 'items'}</span>`
+      : '<span class="quote-legacy-tag">Legacy · amount only</span>';
+  }
+  if (key === 'status') return statusTag(value);
+  if (key === 'respondedAt') {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime())
+      ? escapeHTML(date.toLocaleString('en-KE'))
+      : '—';
+  }
+  if (['date', 'dueDate', 'validUntil', 'startDate'].includes(key)) return dateLabel(value);
+  if (key === 'number') return escapeHTML(value || '—');
+  return escapeHTML(value || '—');
+}
+
+function renderList(type) {
+  const config = configs[type];
+  const items = [...state[type]].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const headers = config.columns.map(([, label]) => `<th>${label}</th>`).join('');
+  const rows = items.length ? items.map(item => {
+    const searchable = config.columns.map(([key]) => key === 'customerId' ? customerName(item[key]) : item[key]).join(' ');
+    const cells = config.columns.map(([key]) => `<td>${displayValue(type, key, item)}</td>`).join('');
+    const statusAction = type !== 'quotations' && statusOptions[type]
+      ? `<button class="btn btn-secondary btn-small" data-action="status:${type}:${item.id}">Edit status</button>`
+      : '';
+    const paymentAction = type === 'invoices' && item.status !== 'Paid' && item.status !== 'Cancelled'
+      ? '<button class="btn btn-secondary btn-small" type="button" disabled aria-label="Payment recording unavailable until verified payment processing is configured" title="Payment recording is unavailable until verified payment processing is configured">Payments unavailable</button>'
+      : '';
+    const editAction = type === 'customers'
+  ? `<button class="btn btn-secondary btn-small" data-action="edit:customers:${item.id}">Edit</button>
+     <button class="btn btn-secondary btn-small" data-action="portal:${item.id}">Customer link</button>`
+  : '';
+
+const actions = `${editAction}${statusAction}${paymentAction}`;
+    const deleteAction = type === 'quotations' && item.status !== 'Draft'
+  ? '<span class="quote-locked-tag" title="This interface hides deletion for non-Draft quotations. Backend enforcement is not verified.">Interface locked · backend unverified</span>'
+      : `<button class="text-link" data-action="delete:${type}:${item.id}" aria-label="Delete ${escapeHTML(config.singular)}">Delete</button>`;
+    return `<tr data-search="${escapeHTML(searchable.toLowerCase())}">${cells}<td class="row-actions">${actions}${deleteAction}</td></tr>`;
+  }).join('') : `<tr><td colspan="${config.columns.length + 1}" class="empty-row">No ${config.title.toLowerCase()} yet. Use “Add ${config.singular}” to create your first record.</td></tr>`;
+  return `${heading(config.title, config.description, button(`+ Add ${config.singular}`, `new:${type}`))}<section class="content-card"><div class="list-toolbar"><label class="search-box"><input type="search" id="listSearch" placeholder="Search ${config.title.toLowerCase()}" aria-label="Search ${config.title.toLowerCase()}"></label><span class="subtle">${items.length} ${items.length === 1 ? 'record' : 'records'}</span></div><div class="table-wrap"><table class="data-table"><thead><tr>${headers}<th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
+function renderReports() {
+  const income = state.payments.filter(isVerifiedPayment)
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  const expenses = state.expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  const outstanding = state.invoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amount) - Number(invoice.paid || 0)), 0);
+  return `${heading('Reports', 'A simple summary based on the records in this browser.')}
+    <div class="stats-grid">${statCard('Verified payments', money(income), 'Unverified entries are excluded', '↗')}${statCard('Expenses recorded', money(expenses), 'From your expense entries', '↘')}${statCard('Recorded difference', money(income - expenses), 'Verified payments minus expenses', '▥')}${statCard('Invoice balance due', money(outstanding), 'Outstanding invoice amounts', '▧')}</div>
+    <section class="panel"><div class="panel-header"><div><h2>Workspace summary</h2><p>Use these figures as a working overview, not as tax or accounting advice.</p></div></div><p class="metric-note">${state.invoices.length} invoices · ${state.quotations.length} quotations · ${state.projects.length} projects · ${state.expenses.length} expenses. Figures reflect entries saved on this device only.</p></section>`;
+}
+
+const subscriptionPlans = [
+  {
+    name: 'Free',
+    price: 0,
+    description: 'The essentials for running your business.',
+    features: [
+      'Customers',
+      'Basic quotations',
+      'Invoice tracking',
+      'Projects and expenses',
+      'Invoice balance tracking',
+      'Basic reports and data export',
+      'Cloud sync for core business records'
+    ]
+  },
+  {
+    name: 'Starter',
+    price: 100,
+    description: 'More tools for your documents.',
+    features: [
+      'Everything in Free',
+      'Professional PDFs',
+      'Email delivery',
+      'Document customisation'
+    ]
+  },
+  {
+    name: 'Growth',
+    price: 300,
+    description: 'More tools for your team.',
+    features: [
+      'Everything in Starter',
+      'Team members and staff roles',
+      'Project assignments',
+      'Team collaboration',
+      'Advanced insights'
+    ]
+  },
+  {
+    name: 'Business',
+    price: 700,
+    description: 'More tools for your business operations.',
+    features: [
+      'Everything in Growth',
+      'Expanded management controls',
+      'Advanced reports',
+      'Priority support'
+    ]
+  }
+];
+
+const subscriptionComparison = [
+  ['Customer management', [true, true, true, true]],
+  ['Basic quotations and invoice tracking', [true, true, true, true]],
+  ['Projects and expenses', [true, true, true, true]],
+  ['Basic reports and data export', [true, true, true, true]],
+  ['Cloud synchronization', [true, true, true, true]],
+  ['Automated cloud backups', [false, false, false, false]],
+  ['Professional PDFs and email delivery', [false, true, true, true]],
+  ['Document customisation', [false, true, true, true]],
+  ['Team members, roles and collaboration', [false, false, true, true]],
+  ['Project assignments and advanced insights', [false, false, true, true]],
+  ['Expanded controls, advanced reports and priority support', [false, false, false, true]]
+];
+
+function renderSubscription() {
+  const planCards = subscriptionPlans.map(plan => `
+    <article class="plan-card subscription-plan-card${plan.name === 'Business' ? ' plan-card-business' : ''}">
+      <span class="eyebrow">${plan.name === 'Free' ? 'NO MONTHLY FEE' : 'MONTHLY PLAN'}</span>
+      <h3>${plan.name}</h3>
+      <p>${plan.description}</p>
+      <div class="plan-price">KES ${plan.price.toLocaleString('en-KE')} <span>/month</span></div>
+      <ul>${plan.features.map(feature => `<li>${feature}</li>`).join('')}</ul>
+      <button class="btn btn-secondary subscription-plan-button" type="button"${plan.name === 'Free'
+        ? ' disabled title="The Free plan does not require payment"'
+        : ` data-action="subscription-checkout:${plan.name}"`}>
+        ${plan.name === 'Free' ? 'Free plan' : 'Choose plan'}
+      </button>
+    </article>`).join('');
+
+  const comparisonRows = subscriptionComparison.map(([feature, availability]) => `
+    <tr>
+      <th scope="row">${feature}</th>
+      ${availability.map(included => `<td><span class="${included ? 'comparison-included' : 'comparison-excluded'}" aria-label="${included ? 'Included' : 'Not included'}">${included ? '✓' : '—'}</span></td>`).join('')}
+    </tr>`).join('');
+
+  return `${heading('Subscription & billing', 'Review plan options and subscription records for this business.')}
+    <div class="subscription-page">
+      <div id="subscriptionFeedback" class="setup-callout subscription-unavailable" role="status" aria-live="polite">
+        Sandbox integration is prepared locally, but is not active until reviewed, deployed and configured with Supabase Edge Function secrets.
+      </div>
+
+      <section class="content-card subscription-current" aria-labelledby="currentSubscriptionTitle">
+        <div class="subscription-section-heading">
+          <div><span class="eyebrow">BUSINESS SUBSCRIPTION</span><h2 id="currentSubscriptionTitle">Current plan</h2></div>
+          <span id="subscriptionStatusBadge" class="subscription-status unavailable-status">Loading</span>
+        </div>
+        <div class="subscription-current-grid">
+          <div><small>Plan</small><strong id="subscriptionCurrentPlan">Loading</strong></div>
+          <div><small>Billing status</small><strong id="subscriptionBillingStatus">Loading</strong></div>
+          <div><small>Period started</small><strong id="subscriptionPeriodStart">—</strong></div>
+          <div><small>Renews / ends</small><strong id="subscriptionPeriodEnd">—</strong></div>
+        </div>
+        <p class="subscription-help">Customer portal users remain free. Only a verified M-Pesa transaction can activate a paid business plan.</p>
+      </section>
+
+      <section class="content-card founder-redemption" aria-labelledby="founderCodeTitle">
+        <div class="subscription-section-heading">
+          <div><span class="eyebrow">PRIVATE BUSINESS ENTITLEMENT</span><h2 id="founderCodeTitle">Founder promo code</h2></div>
+          <span class="founder-shield" aria-hidden="true">✦</span>
+        </div>
+        <p>Private founder access is validated by the subscription service for this signed-in business.</p>
+        <form id="founderCodeForm" class="founder-code-form" novalidate>
+          <label class="visually-hidden" for="founderCodeInput">Promo code</label>
+          <input id="founderCodeInput" name="code" type="text" maxlength="80" autocomplete="off" autocapitalize="characters" placeholder="Enter promo code">
+          <button id="founderCodeSubmit" class="btn btn-primary" type="submit">
+            <span class="founder-submit-label">Redeem code</span>
+            <span class="founder-submit-spinner" hidden aria-hidden="true"></span>
+          </button>
+        </form>
+        <p id="founderRedeemMessage" class="billing-feedback" role="status" aria-live="polite">
+          Secure redemption is unavailable until the subscription backend exposes a verified founder-code operation.
+        </p>
+      </section>
+
+      <section class="subscription-plans-section" aria-labelledby="plansTitle">
+        <div class="subscription-section-heading">
+          <div><span class="eyebrow">MONTHLY PLAN PRICES</span><h2 id="plansTitle">Choose the tools your business needs</h2></div>
+        </div>
+        <p class="subscription-pricing-note">The server validates plan prices. This integration is restricted to the Safaricom sandbox and cannot collect production payments.</p>
+        <div class="plan-grid subscription-plan-grid">${planCards}</div>
+      </section>
+
+      <section class="content-card comparison-section" aria-labelledby="comparisonTitle">
+        <div class="subscription-section-heading">
+          <div><span class="eyebrow">SIDE-BY-SIDE FEATURES</span><h2 id="comparisonTitle">Plan comparison</h2></div>
+        </div>
+        <div class="comparison-table-wrap">
+          <table class="subscription-comparison-table">
+            <caption class="visually-hidden">Feature availability across FundiFlow subscription plans</caption>
+            <thead><tr><th scope="col">Feature</th>${subscriptionPlans.map(plan => `<th scope="col">${plan.name}</th>`).join('')}</tr></thead>
+            <tbody>${comparisonRows}</tbody>
+          </table>
+        </div>
+        <p class="cloud-plans-note">Cloud synchronization is available across all plans. Automated cloud backups are not configured yet.</p>
+        <p class="subscription-help">Feature access must be enforced by trusted subscription entitlements; this page does not grant paid features.</p>
+      </section>
+
+      <section class="content-card billing-history-section" aria-labelledby="billingHistoryTitle">
+        <div class="subscription-section-heading">
+          <div><span class="eyebrow">SUBSCRIPTION PAYMENTS</span><h2 id="billingHistoryTitle">Billing history and receipts</h2></div>
+        </div>
+        <p>Records are supplied by the verified billing backend.</p>
+        <div class="table-wrap billing-table-wrap">
+          <table class="data-table billing-history-table">
+          <thead><tr><th>Date</th><th>Plan / description</th><th>Amount</th><th>Payment method</th><th>Status</th><th>M-Pesa receipt</th></tr></thead>
+            <tbody id="billingHistoryBody"><tr><td colspan="6">Loading billing history…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="subscription-help">Only verified subscription transactions and genuine receipt links may appear here. Customer project payments are separate and are not shown as subscription billing.</p>
+      </section>
+
+      <p class="subscription-footer-note">Customer portal access remains free and separate from fundi subscriptions. No payment details are collected on this page.</p>
+    </div>`;
+}
+
+async function handleFounderCodeRedemption(form) {
+  const input = form.elements.code;
+  const button = form.querySelector('#founderCodeSubmit');
+  const spinner = form.querySelector('.founder-submit-spinner');
+  const label = form.querySelector('.founder-submit-label');
+  const feedback = document.getElementById('founderRedeemMessage');
+  const code = input.value.trim();
+
+  feedback.classList.remove('is-error', 'is-success');
+
+  if (!code) {
+    feedback.textContent = 'Enter a promo code to continue.';
+    feedback.classList.add('is-error');
+    input.focus();
+    return;
+  }
+
+  if (button.disabled) return;
+
+  button.disabled = true;
+  spinner.hidden = false;
+  label.textContent = 'Checking...';
+  feedback.textContent = 'Checking with the secure subscription service...';
+
+  try {
+    const redeem = window.FundiFlowDB?.redeemFounderCode;
+    if (typeof redeem !== 'function') {
+      throw new Error('Secure redemption is unavailable: the `redeem_founder_code` backend operation is not configured. No entitlement was changed.');
+    }
+
+    const result = await redeem.call(window.FundiFlowDB, code);
+    if (!result || result.success !== true) {
+      throw new Error(result?.error || 'The subscription service did not confirm redemption.');
+    }
+
+    feedback.textContent = 'The subscription service confirmed the redemption. Reload subscription details to verify the persisted entitlement.';
+    feedback.classList.add('is-success');
+    input.value = '';
+  } catch (error) {
+    feedback.textContent = error.message || 'Founder-code redemption could not be completed.';
+    feedback.classList.add('is-error');
+  } finally {
+    button.disabled = false;
+    spinner.hidden = true;
+    label.textContent = 'Redeem code';
+  }
+}
+
+function renderSettings() {
+  const currencies = currencyOptions.map(code => `<option value="${code}" ${state.business.currency === code ? 'selected' : ''}>${code}</option>`).join('');
+  return `${heading('Settings', 'Set the business details used across your workspace.')}
+    <div class="settings-grid"><section class="content-card settings-section"><h2>Business profile</h2><p>Some profile details are currently saved in this browser and are not yet synchronized to Supabase.</p><form id="settingsForm"><div class="form-grid"><div class="field"><label for="businessName">Business name</label><input id="businessName" name="name" maxlength="100" value="${escapeHTML(state.business.name)}" required></div><div class="field"><label for="currency">Currency</label><select id="currency" name="currency">${currencies}</select></div><div class="field"><label for="businessPhone">Phone</label><input id="businessPhone" name="phone" type="tel" maxlength="40" value="${escapeHTML(state.business.phone)}"></div><div class="field"><label for="businessEmail">Business email</label><input id="businessEmail" name="email" type="email" maxlength="120" value="${escapeHTML(state.business.email)}"></div></div><button class="btn btn-primary" type="submit">Save business details</button></form></section>
+    <section class="content-card settings-section"><h2>Data and integrations</h2><p>Core customer, quotation, invoice, project and expense records use your Supabase account. Payment recording is unavailable until a verified backend operation is configured; automated backups are not yet configured.</p><button class="btn btn-secondary" data-action="export">Export workspace data</button><div class="setup-callout"><strong>Integrations not configured</strong>Subscription checkout, M-Pesa, verified payment recording, email delivery and multi-user accounts are not configured.</div></section></div>`;
+}
+
+function renderPage(page) {
+  if (!content) return;
+  content.innerHTML = page === 'dashboard' ? renderDashboard()
+    : configs[page] ? renderList(page)
+    : page === 'reports' ? renderReports()
+    : page === 'subscription' ? renderSubscription()
+    : page === 'settings' ? renderSettings()
+    : renderDashboard();
+  if (page === 'subscription') refreshSubscriptionPage();
+}
+
+function subscriptionDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString('en-KE', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
+      });
+}
+
+function appendBillingCell(row, value) {
+  const cell = document.createElement('td');
+  cell.textContent = value;
+  row.appendChild(cell);
+}
+
+async function refreshSubscriptionPage() {
+  const feedback = document.getElementById('subscriptionFeedback');
+  const body = document.getElementById('billingHistoryBody');
+  if (!feedback || !body) return;
+
+  try {
+    const result = await window.FundiFlowDB.loadSubscriptionStatus();
+    const subscription = result.subscription;
+    document.getElementById('subscriptionCurrentPlan').textContent =
+      subscription.plan || 'Free';
+    document.getElementById('subscriptionBillingStatus').textContent =
+      subscription.status || 'active';
+    document.getElementById('subscriptionPeriodStart').textContent =
+      subscriptionDate(subscription.current_period_start);
+    document.getElementById('subscriptionPeriodEnd').textContent =
+      subscriptionDate(subscription.current_period_end);
+    const badge = document.getElementById('subscriptionStatusBadge');
+    badge.className = 'subscription-status';
+    badge.textContent = subscription.status || 'active';
+
+    body.replaceChildren();
+    if (!result.transactions.length) {
+      const emptyRow = document.createElement('tr');
+      const emptyCell = document.createElement('td');
+      emptyCell.colSpan = 6;
+      emptyCell.textContent = 'No subscription payments yet.';
+      emptyRow.appendChild(emptyCell);
+      body.appendChild(emptyRow);
+    } else {
+      result.transactions.forEach(transaction => {
+        const row = document.createElement('tr');
+        appendBillingCell(row, subscriptionDate(transaction.created_at));
+        appendBillingCell(row, transaction.plan || 'Subscription');
+        appendBillingCell(row, `KES ${Number(transaction.amount || 0).toLocaleString('en-KE')}`);
+        appendBillingCell(row, 'M-Pesa Express (sandbox)');
+        appendBillingCell(row, transaction.status || 'pending');
+        appendBillingCell(
+          row,
+          transaction.mpesa_receipt_number ||
+            (transaction.status === 'successful'
+              ? 'Not independently verified'
+              : '—')
+        );
+        body.appendChild(row);
+      });
+    }
+
+    feedback.textContent =
+      'Sandbox only; local integration source is not deployed. A paid plan is shown only after callback verification and STK Push Query reconciliation.';
+    if (result.transactions.some(transaction => transaction.status === 'pending') &&
+        currentPage === 'subscription' &&
+        subscriptionStatusPolls < 30) {
+      subscriptionStatusPolls += 1;
+      subscriptionStatusTimer = setTimeout(() => {
+        if (currentPage === 'subscription') refreshSubscriptionPage();
+      }, 6000);
+    } else {
+      clearTimeout(subscriptionStatusTimer);
+    }
+  } catch (error) {
+    document.getElementById('subscriptionCurrentPlan').textContent = 'Unavailable';
+    document.getElementById('subscriptionBillingStatus').textContent = 'Unavailable';
+    body.replaceChildren();
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 6;
+    cell.textContent = 'Billing history could not be loaded.';
+    row.appendChild(cell);
+    body.appendChild(row);
+    feedback.textContent = error.message || 'Could not load subscription details.';
+    feedback.classList.add('is-error');
+  }
+}
+
+function openSubscriptionCheckout(planName) {
+  const plan = subscriptionPlans.find(item =>
+    item.name === planName && item.name !== 'Free'
+  );
+  if (!plan) {
+    showToast('Choose a valid paid subscription plan.');
+    return;
+  }
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop">
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="subscriptionCheckoutTitle">
+        <div class="modal-head">
+          <div>
+            <h2 id="subscriptionCheckoutTitle">Pay for ${escapeHTML(plan.name)}</h2>
+            <p>KES ${plan.price.toLocaleString('en-KE')} for one month using M-Pesa Express sandbox.</p>
+          </div>
+          <button class="modal-close" type="button" aria-label="Close">×</button>
+        </div>
+        <form id="subscriptionCheckoutForm">
+          <input type="hidden" name="plan" value="${escapeHTML(plan.name)}">
+          <div class="field">
+            <label for="subscriptionPhone">M-Pesa phone number</label>
+            <input id="subscriptionPhone" name="phone" type="tel" inputmode="tel"
+              autocomplete="tel" maxlength="24" placeholder="0712345678" required>
+          </div>
+          <p id="subscriptionCheckoutMessage" class="billing-feedback" role="status" aria-live="polite">
+            The PIN prompt will be sent to this number. Your plan remains unchanged until the payment is verified.
+          </p>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
+            <button class="btn btn-primary" type="submit">Send M-Pesa prompt</button>
+          </div>
+        </form>
+      </section>
+    </div>`;
+  modalRoot.querySelector('#subscriptionPhone').focus();
+}
+
+async function handleSubscriptionCheckout(form) {
+  const button = form.querySelector('[type="submit"]');
+  const message = form.querySelector('#subscriptionCheckoutMessage');
+  button.disabled = true;
+  message.classList.remove('is-error');
+  message.textContent = 'Creating a pending sandbox payment and requesting the M-Pesa prompt…';
+
+  try {
+    const result = await window.FundiFlowDB.startSubscriptionPayment(
+      form.elements.plan.value,
+      form.elements.phone.value
+    );
+    modalRoot.innerHTML = '';
+    subscriptionStatusPolls = 0;
+    showToast(result.message || 'M-Pesa request is pending.');
+    await refreshSubscriptionPage();
+  } catch (error) {
+    message.textContent = error.message || 'Could not start the M-Pesa request.';
+    message.classList.add('is-error');
+    button.disabled = false;
+  }
+}
+
+function field(name, label, type = 'text', options = {}) {
+  const id = `field-${name}`;
+  const required = options.required ? 'required' : '';
+  const max = options.maxlength ? `maxlength="${options.maxlength}"` : '';
+  const min = options.min !== undefined ? `min="${options.min}"` : '';
+  const step = options.step ? `step="${options.step}"` : '';
+  const value = options.value !== undefined ? `value="${escapeHTML(options.value)}"` : '';
+  if (type === 'select') {
+    const choices = options.choices || [];
+    return `<div class="field ${options.full ? 'full' : ''}"><label for="${id}">${label}${required ? ' *' : ''}</label><select id="${id}" name="${name}" ${required}>${choices.map(([choiceValue, text]) => `<option value="${escapeHTML(choiceValue)}" ${options.value === choiceValue ? 'selected' : ''}>${escapeHTML(text)}</option>`).join('')}</select></div>`;
+  }
+  if (type === 'textarea') return `<div class="field ${options.full ? 'full' : ''}"><label for="${id}">${label}</label><textarea id="${id}" name="${name}" ${max}>${escapeHTML(options.value || '')}</textarea></div>`;
+  return `<div class="field ${options.full ? 'full' : ''}"><label for="${id}">${label}${required ? ' *' : ''}</label><input id="${id}" name="${name}" type="${type}" ${required} ${max} ${min} ${step} ${value}></div>`;
+}
+
+function selectChoices(items, placeholder, valueKey = 'id', labelKey = 'name') {
+  return [['', placeholder], ...items.map(item => [item[valueKey], item[labelKey]])];
+}
+
+function openModal(title, description, fields, submitLabel, formType, extra = {}) {
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-head"><div><h2 id="modalTitle">${title}</h2><p>${description}</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div><form id="recordForm" data-form="${formType}" ${extra.dataset || ''}><div class="form-grid">${fields}</div><div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">${submitLabel}</button></div></form></section></div>`;
+  modalRoot.querySelector('input, select, textarea')?.focus();
+}
+
+function newRecord(type) {
+  const customerOptions = selectChoices(state.customers, 'Choose a customer');
+  const projectOptions = selectChoices(state.projects, 'No project');
+  const today = new Date().toISOString().slice(0, 10);
+  const amount = field('amount', 'Amount', 'number', { required: true, min: '0.01', step: '0.01' });
+  const customer = field('customerId', 'Customer', 'select', { required: true, choices: customerOptions });
+  if (['quotations', 'invoices'].includes(type) && !state.customers.length) {
+    showToast('Add a customer before creating a quotation or invoice.');
+    setPage('customers');
+    return;
+  }
+  if (type === 'customers') openModal('Add customer', 'Add the contact details you need to work with this customer.', `${field('name', 'Customer or business name', 'text', { required: true, maxlength: 100 })}${field('email', 'Email', 'email', { maxlength: 120 })}${field('phone', 'Phone', 'tel', { maxlength: 40 })}${field('address', 'Address', 'text', { maxlength: 180, full: true })}`, 'Save customer', type);
+  if (type === 'quotations') openQuotationBuilder();
+  if (type === 'invoices') openModal('Create invoice', 'Create a simple invoice record for your customer.', `${customer}${field('title', 'Description of work', 'text', { required: true, maxlength: 120 })}${amount}${field('dueDate', 'Due date', 'date', { value: '' })}${field('notes', 'Notes', 'textarea', { full: true, maxlength: 1000 })}`, 'Save invoice', type);
+  if (type === 'projects') openModal('Create project', 'Set up a project and track its progress.', `${field('title', 'Project name', 'text', { required: true, maxlength: 120 })}${field('customerId', 'Customer', 'select', { choices: customerOptions })}${field('status', 'Status', 'select', { value: 'Planned', choices: [['Planned', 'Planned'], ['In progress', 'In progress'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']] })}${field('startDate', 'Start date', 'date', { value: today })}${field('dueDate', 'Due date', 'date')}${field('budget', 'Budget', 'number', { min: '0', step: '0.01' })}`, 'Save project', type);
+  if (type === 'expenses') openModal('Add expense', 'Record a business cost. Keep receipts separately for your records.', `${field('title', 'Expense description', 'text', { required: true, maxlength: 120 })}${field('category', 'Category', 'text', { maxlength: 60 })}${amount}${field('date', 'Date', 'date', { required: true, value: today })}${field('projectId', 'Project', 'select', { choices: projectOptions })}${field('notes', 'Notes', 'textarea', { full: true, maxlength: 1000 })}`, 'Save expense', type);
+}
+
+function openBasicQuotationForm() {
+  const customer = field(
+    'customerId',
+    'Customer',
+    'select',
+    { required: true, choices: selectChoices(state.customers, 'Choose a customer') }
+  );
+  const amount = field('amount', 'Amount', 'number', {
+    required: true,
+    min: '0.01',
+    step: '0.01'
+  });
+
+  openModal(
+    'Create basic quotation',
+    'Use the existing single-amount format. Item details from the visual builder are not saved in this format.',
+    `${customer}${field('title', 'Description of work', 'text', { required: true, maxlength: 120 })}${amount}${field('validUntil', 'Valid until', 'date', { value: '' })}${field('notes', 'Notes', 'textarea', { full: true, maxlength: 1000 })}`,
+    'Save basic quotation',
+    'quotations'
+  );
+}
+
+function editCustomer(id) {
+  const customer = state.customers.find(item => item.id === id);
+
+  if (!customer) {
+    showToast('Customer not found.');
+    return;
+  }
+
+  openModal(
+    'Edit customer',
+    'Update this customer’s contact details.',
+    `${field('name', 'Customer or business name', 'text', {
+      required: true,
+      maxlength: 100,
+      value: customer.name || ''
+    })}${field('email', 'Email', 'email', {
+      maxlength: 120,
+      value: customer.email || ''
+    })}${field('phone', 'Phone', 'tel', {
+      maxlength: 40,
+      value: customer.phone || ''
+    })}${field('address', 'Address', 'text', {
+      maxlength: 180,
+      full: true,
+      value: customer.address || ''
+    })}`,
+    'Save changes',
+    'customer-edit'
+  );
+
+  const form = document.getElementById('recordForm');
+  if (form) {
+    form.dataset.customerId = id;
+  }
+}
+
+async function handleCustomerEdit(form) {
+  const customerId = form.dataset.customerId;
+  const businessId = window.fundiFlowBusinessId;
+  const formData = new FormData(form);
+
+  if (!businessId || !customerId) {
+    throw new Error('Customer or business ID is missing.');
+  }
+
+  const updates = {
+    name: formData.get('name').trim(),
+    email: formData.get('email').trim() || null,
+    phone: formData.get('phone').trim() || null,
+    address: formData.get('address').trim() || null
+  };
+
+  const { data, error } = await window.supabaseClient
+    .from('customers')
+    .update(updates)
+    .eq('id', customerId)
+    .eq('business_id', businessId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  state.customers = state.customers.map(customer =>
+    customer.id === customerId
+      ? {
+          ...customer,
+          name: data.name,
+          email: data.email || '',
+          phone: data.phone || '',
+          address: data.address || ''
+        }
+      : customer
+  );
+
+  saveState();
+  modalRoot.innerHTML = '';
+  renderPage('customers');
+  showToast('Customer updated successfully.');
+}
+
+
+
+async function generateCustomerLink(customerId) {
+  try {
+    const customer = state.customers.find(
+      item => item.id === customerId
+    );
+
+    if (!customer) {
+      throw new Error('Customer not found.');
+    }
+
+    if (!modalRoot) {
+      throw new Error('FundiFlow modal container is unavailable.');
+    }
+
+    showToast('Creating private customer link...');
+
+    const portalUrl = new URL(
+      'customer-portal.html',
+      window.location.href
+    ).toString();
+
+    const { data, error } =
+      await window.supabaseClient.functions.invoke(
+        'customer-portal',
+        {
+          body: {
+            action: 'create_link',
+            customer_id: customerId,
+            portal_url: portalUrl
+          }
+        }
+      );
+
+    if (error) throw error;
+
+    if (!data || !data.success || !data.portal_link) {
+      throw new Error(
+        data?.error || 'Could not generate the customer link.'
+      );
+    }
+
+    // Build a FundiFlow website modal.
+    modalRoot.innerHTML = `
+      <div class="customer-link-overlay">
+        <section
+          class="customer-link-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="customerLinkTitle"
+        >
+          <button
+            type="button"
+            class="customer-link-close"
+            data-link-close
+            aria-label="Close"
+          >×</button>
+
+          <div class="customer-link-icon">🔗</div>
+
+          <p class="customer-link-eyebrow">PRIVATE CUSTOMER ACCESS</p>
+
+          <h2 id="customerLinkTitle">Customer portal link created</h2>
+
+          <p class="customer-link-description">
+            A secure private link has been created for
+            <strong data-customer-name></strong>.
+          </p>
+
+          <label class="customer-link-label" for="customerPortalLink">
+            Private portal link
+          </label>
+
+          <div class="customer-link-field">
+            <input
+              id="customerPortalLink"
+              type="text"
+              readonly
+              aria-label="Private customer portal link"
+            />
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-primary customer-link-copy"
+            data-link-copy
+          >
+            Copy private link
+          </button>
+
+          <a
+            class="btn btn-secondary customer-link-whatsapp"
+            data-link-whatsapp
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Share through WhatsApp
+          </a>
+
+          <p class="customer-link-feedback" role="status" aria-live="polite">
+            Keep this link private. Anyone with the link may access this customer's portal.
+          </p>
+
+          <button
+            type="button"
+            class="customer-link-done"
+            data-link-close
+          >
+            Done
+          </button>
+        </section>
+      </div>
+    `;
+
+    const linkInput = modalRoot.querySelector('#customerPortalLink');
+    const customerName = modalRoot.querySelector('[data-customer-name]');
+    const copyButton = modalRoot.querySelector('[data-link-copy]');
+    const whatsappButton = modalRoot.querySelector('[data-link-whatsapp]');
+    const feedback = modalRoot.querySelector('.customer-link-feedback');
+
+    linkInput.value = data.portal_link;
+    customerName.textContent = customer.name;
+
+    const whatsappPhone = normalizeWhatsAppPhone(customer.phone);
+    const whatsappTarget = whatsappPhone ? `https://wa.me/${whatsappPhone}` : 'https://wa.me/';
+    whatsappButton.href = `${whatsappTarget}?text=${encodeURIComponent(data.portal_link)}`;
+
+    copyButton.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(data.portal_link);
+        feedback.textContent = 'Private link copied successfully!';
+        copyButton.textContent = 'Copied!';
+      } catch (copyError) {
+        console.error('Clipboard error:', copyError);
+        linkInput.focus();
+        linkInput.select();
+        feedback.textContent =
+          'Automatic copying is unavailable. Select and copy the link manually.';
+      }
+    });
+
+    modalRoot.querySelectorAll('[data-link-close]').forEach(button => {
+      button.addEventListener('click', () => {
+        modalRoot.innerHTML = '';
+      });
+    });
+
+    showToast('Private customer link created successfully.');
+
+  } catch (error) {
+    console.error('Customer link error:', error);
+
+    let message = error.message || 'Could not create customer link.';
+
+    if (error.context instanceof Response) {
+      try {
+        const details = await error.context.clone().json();
+        message = details.error || message;
+      } catch (_) {
+        // Keep the original error message.
+      }
+    }
+
+    showToast(message);
+  }
+}
+
+
+function nextNumber(type) {
+  const prefix = type === 'invoices' ? 'INV' : 'QUO';
+  const sequence = state[type].length + 1;
+  return `${prefix}-${String(sequence).padStart(4, '0')}`;
+}
+
+function quoteMoney(value) {
+  const cents = typeof value === 'bigint' ? value : BigInt(value);
+  const whole = cents / 100n;
+  const fraction = (cents % 100n).toString().padStart(2, '0');
+  return `KSh ${whole.toLocaleString('en-KE')}.${fraction}`;
+}
+
+function parseQuoteDecimal(value, decimalPlaces, mustBePositive = false) {
+  const text = String(value).trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return null;
+
+  const [wholePart, fractionPart = ''] = text.split('.');
+  if (fractionPart.length > decimalPlaces) return null;
+
+  const scale = 10n ** BigInt(decimalPlaces);
+  const fraction = fractionPart.padEnd(decimalPlaces, '0') || '0';
+  const scaled = BigInt(wholePart || '0') * scale + BigInt(fraction);
+
+  if (mustBePositive && scaled <= 0n) return null;
+  return { scaled, text };
+}
+
+function parseQuotePercentage(value) {
+  const text = String(value).trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return null;
+
+  const [wholePart, fractionPart = ''] = text.split('.');
+  const denominator = 10n ** BigInt(fractionPart.length);
+  const scaled = BigInt(wholePart || '0') * denominator +
+    BigInt(fractionPart || '0');
+
+  return {
+    scaled,
+    denominator,
+    text: `${BigInt(wholePart || '0').toString()}${fractionPart
+      ? `.${fractionPart.replace(/0+$/, '')}` : ''}`.replace(/\.$/, '')
+  };
+}
+
+function roundQuoteDivision(numerator, denominator) {
+  return (numerator + denominator / 2n) / denominator;
+}
+
+function quoteItemRow(index) {
+  return `<tr data-quote-item>
+    <td data-label="Item"><input name="itemDescription" data-item-field="description" maxlength="160" placeholder="e.g. Supply and install fittings" required></td>
+    <td data-label="Quantity"><input name="quantity" data-item-field="quantity" type="text" inputmode="decimal" value="1" autocomplete="off" aria-label="Quantity for item ${index + 1}" required></td>
+    <td data-label="Unit amount"><div class="quote-currency-input"><span>KSh</span><input name="unitAmount" data-item-field="unitAmount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="Unit amount for item ${index + 1}" required></div></td>
+    <td data-label="Total amount"><output class="quote-item-total">${quoteMoney(0)}</output></td>
+    <td data-label="Actions"><button class="quote-remove-item" type="button" data-quote-action="remove-item" aria-label="Remove item ${index + 1}" title="Remove item">×</button></td>
+  </tr>`;
+}
+
+function readQuoteItems(form) {
+  return [...form.querySelectorAll('[data-quote-item]')].map(row => {
+    const description = row.querySelector('[data-item-field="description"]').value.trim();
+    const quantityInput = row.querySelector('[data-item-field="quantity"]');
+    const amountInput = row.querySelector('[data-item-field="unitAmount"]');
+    const quantity = parseQuoteDecimal(quantityInput.value, 3, true);
+    const unitAmount = parseQuoteDecimal(amountInput.value, 2);
+    const valuesValid = Boolean(quantity && unitAmount);
+    const totalCents = valuesValid
+      ? roundQuoteDivision(quantity.scaled * unitAmount.scaled, 1000n)
+      : null;
+    const descriptionInput = row.querySelector('[data-item-field="description"]');
+    const descriptionValid = Boolean(description);
+
+    descriptionInput.setCustomValidity(
+      descriptionValid ? '' : 'Enter an item description.'
+    );
+    descriptionInput.setAttribute('aria-invalid', String(!descriptionValid));
+    quantityInput.setCustomValidity(
+      quantity
+        ? ''
+        : 'Enter a quantity greater than zero with no more than 3 decimal places.'
+    );
+    quantityInput.setAttribute('aria-invalid', String(!quantity));
+    amountInput.setCustomValidity(
+      unitAmount
+        ? ''
+        : 'Enter a non-negative unit amount with no more than 2 decimal places.'
+    );
+    amountInput.setAttribute('aria-invalid', String(!unitAmount));
+
+    return {
+      description,
+      quantity,
+      unitAmount,
+      totalCents,
+      valid: Boolean(description) && valuesValid
+    };
+  });
+}
+
+function updateQuotationPreview(form) {
+  const items = readQuoteItems(form);
+  const labourInput = form.elements.labourPercentage;
+  const labourPercentage = parseQuotePercentage(labourInput.value);
+  labourInput.setCustomValidity(
+    labourPercentage ? '' : 'Enter a non-negative percentage using decimal digits.'
+  );
+  labourInput.setAttribute('aria-invalid', String(!labourPercentage));
+  labourInput.closest('.quote-percent-input').classList.toggle(
+    'is-invalid',
+    !labourPercentage
+  );
+  const itemsValid = items.length > 0 && items.every(item => item.valid);
+  const calculationsValid = itemsValid && Boolean(labourPercentage);
+  const subtotal = calculationsValid
+    ? items.reduce((sum, item) => sum + item.totalCents, 0n)
+    : null;
+  const labour = calculationsValid
+    ? roundQuoteDivision(
+        subtotal * labourPercentage.scaled,
+        100n * labourPercentage.denominator
+      )
+    : null;
+  const grandTotal = calculationsValid ? subtotal + labour : null;
+  const selectedCustomer = state.customers.find(
+    customer => customer.id === form.elements.customerId.value
+  );
+  const business = state.business;
+  const previewRows = items.length
+    ? items.map(item => `<tr>
+        <td>${escapeHTML(item.description || 'Item description')}</td>
+        <td>${item.quantity ? escapeHTML(item.quantity.text) : '—'}</td>
+        <td>${item.unitAmount ? quoteMoney(item.unitAmount.scaled) : '—'}</td>
+        <td>${item.totalCents === null ? '—' : quoteMoney(item.totalCents)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="4">Add an item to see it in the quotation.</td></tr>';
+
+  form.querySelectorAll('[data-quote-item]').forEach((row, index, rows) => {
+    row.querySelector('.quote-item-total').textContent =
+      items[index].totalCents === null
+        ? '—'
+        : quoteMoney(items[index].totalCents);
+    const removeButton = row.querySelector('[data-quote-action="remove-item"]');
+    removeButton.disabled = rows.length === 1;
+    removeButton.setAttribute('aria-label', `Remove item ${index + 1}`);
+  });
+
+  const formatTotal = value => value === null ? '—' : quoteMoney(value);
+  form.querySelector('#quoteItemsSubtotal').textContent = formatTotal(subtotal);
+  form.querySelector('#quoteLabourAmount').textContent = formatTotal(labour);
+  form.querySelector('#quoteGrandTotal').textContent = formatTotal(grandTotal);
+  form.querySelector('#quotePreviewSubtotal').textContent = formatTotal(subtotal);
+  form.querySelector('#quotePreviewLabour').textContent = formatTotal(labour);
+  form.querySelector('#quotePreviewGrandTotal').textContent = formatTotal(grandTotal);
+  form.querySelector('#quoteLabourPreview').textContent =
+    labourPercentage ? `${labourPercentage.text}%` : 'Not calculated';
+  form.querySelector('#quoteCalculationMessage').textContent =
+    calculationsValid
+      ? ''
+      : 'Enter a description, a positive quantity (up to 3 decimals), a unit amount (up to 2 decimals), and a valid labour percentage to calculate totals.';
+
+  const businessContact = [business.phone, business.email]
+    .filter(Boolean)
+    .join(' · ');
+  const customerContact = selectedCustomer
+    ? [selectedCustomer.phone, selectedCustomer.email].filter(Boolean).join(' · ')
+    : '';
+
+  form.querySelector('#quotePreviewBusiness').textContent =
+    business.name || 'Your business';
+  form.querySelector('#quotePreviewBusinessContact').textContent =
+    businessContact || 'Add business contact details in Settings';
+  form.querySelector('#quotePreviewCustomer').textContent =
+    selectedCustomer?.name || 'Select a customer';
+  form.querySelector('#quotePreviewCustomerContact').textContent =
+    customerContact || (selectedCustomer ? 'No contact details on file' : '');
+  form.querySelector('#quotePreviewNumber').textContent = nextNumber('quotations');
+  form.querySelector('#quotePreviewDate').textContent = dateLabel(new Date().toISOString().slice(0, 10));
+  form.querySelector('#quotePreviewValidity').textContent =
+    form.elements.validUntil.value
+      ? dateLabel(form.elements.validUntil.value)
+      : 'Not specified';
+  form.querySelector('#quotePreviewTitle').textContent =
+    form.elements.title.value.trim() || 'Project title';
+  form.querySelector('#quotePreviewDescription').textContent =
+    form.elements.description.value.trim() || 'Project description will appear here.';
+  form.querySelector('#quotePreviewRows').innerHTML = previewRows;
+  form.querySelector('#quotePreviewPaymentTerms').textContent =
+    form.elements.paymentTerms.value.trim() || 'No payment terms specified.';
+  form.querySelector('#quotePreviewNotes').textContent =
+    form.elements.notes.value.trim() || 'No additional notes or conditions.';
+  form.querySelector('#quotePreviewValidity').classList.toggle(
+    'is-placeholder',
+    !form.elements.validUntil.value
+  );
+
+  return { items, labourPercentage, subtotal, labour, grandTotal, valid: calculationsValid };
+}
+
+function openQuotationBuilder() {
+  const today = new Date().toISOString().slice(0, 10);
+  const customers = selectChoices(state.customers, 'Choose a customer');
+  const customerOptions = customers.map(([value, label]) =>
+    `<option value="${escapeHTML(value)}">${escapeHTML(label)}</option>`
+  ).join('');
+
+  modalRoot.innerHTML = `<div class="modal-backdrop quote-builder-backdrop">
+    <section class="modal quotation-builder" role="dialog" aria-modal="true" aria-labelledby="quoteBuilderTitle">
+      <header class="quote-builder-head">
+        <div>
+          <span class="eyebrow">FUNDIFLOW QUOTATION BUILDER</span>
+          <h2 id="quoteBuilderTitle">Create a quotation</h2>
+          <p>Build a clear itemised proposal and review it before sharing.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Close quotation builder">×</button>
+      </header>
+      <form id="quotationBuilderForm" novalidate>
+        <div class="quote-builder-grid">
+          <div class="quote-editor">
+            <section class="quote-editor-section">
+              <div class="quote-section-heading"><span class="quote-section-step">01</span><div><h3>Project details</h3><p>Choose the customer and describe the work.</p></div></div>
+              <div class="quote-form-grid">
+                <div class="field"><label for="quoteCustomer">Customer *</label><select id="quoteCustomer" name="customerId" required>${customerOptions}</select></div>
+                <div class="field"><label for="quoteTitle">Quotation title *</label><input id="quoteTitle" name="title" maxlength="120" placeholder="e.g. Kitchen renovation" required></div>
+                <div class="field quote-field-full"><label for="quoteDescription">Project description *</label><textarea id="quoteDescription" name="description" maxlength="2000" placeholder="Describe the work included in this quotation." required></textarea></div>
+                <div class="field"><label for="quoteValidity">Valid until</label><input id="quoteValidity" name="validUntil" type="date" min="${today}"></div>
+                <div class="field"><label for="quotePaymentTerms">Payment terms</label><input id="quotePaymentTerms" name="paymentTerms" maxlength="500" placeholder="e.g. 50% deposit, balance on completion"></div>
+                <div class="field quote-field-full"><label for="quoteNotes">Notes and conditions</label><textarea id="quoteNotes" name="notes" maxlength="2000" placeholder="Add exclusions, conditions, or other notes."></textarea></div>
+              </div>
+            </section>
+
+            <section class="quote-editor-section">
+              <div class="quote-section-heading"><span class="quote-section-step">02</span><div><h3>Items and pricing</h3><p>Enter quantities and unit amounts in Kenyan Shillings.</p></div></div>
+              <div class="quote-items-wrap">
+                <table class="quote-items-table">
+                  <thead><tr><th>Item</th><th>Quantity</th><th>Unit amount</th><th>Total amount</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+                  <tbody id="quoteItemsBody">${quoteItemRow(0)}</tbody>
+                </table>
+              </div>
+              <button class="btn btn-secondary quote-add-item" type="button" data-quote-action="add-item"><span aria-hidden="true">＋</span> Add items</button>
+              <div class="quote-calculation">
+                <div class="quote-labour-field"><div><strong>Labour</strong><small>Any non-negative percentage is supported</small></div><label class="quote-percent-input"><input name="labourPercentage" type="text" inputmode="decimal" autocomplete="off" value="0" aria-label="Labour percentage"><span>%</span></label></div>
+                <div class="quote-total-row"><span>Items subtotal</span><strong id="quoteItemsSubtotal">${quoteMoney(0)}</strong></div>
+                <div class="quote-total-row"><span>Calculated labour</span><strong id="quoteLabourAmount">${quoteMoney(0)}</strong></div>
+                <div class="quote-total-row quote-grand-total"><span>Grand total <small>KES</small></span><strong id="quoteGrandTotal">${quoteMoney(0)}</strong></div>
+                <p id="quoteCalculationMessage" class="quote-calculation-message" role="status" aria-live="polite"></p>
+              </div>
+            </section>
+          </div>
+
+          <aside class="quote-preview-panel">
+            <div class="quote-preview-toolbar"><div><span class="eyebrow">LIVE PREVIEW</span><h3>Customer quotation</h3></div><span class="quote-preview-status">DRAFT</span></div>
+            <article class="quote-preview" id="quotationPreview">
+              <header class="quote-preview-header"><div class="quote-preview-brand"><span class="brand-mark">F<span>F</span></span><div><strong id="quotePreviewBusiness">Your business</strong><small id="quotePreviewBusinessContact"></small></div></div><div class="quote-preview-document"><strong>QUOTATION</strong><span id="quotePreviewNumber"></span></div></header>
+              <div class="quote-preview-meta"><div><small>PREPARED FOR</small><strong id="quotePreviewCustomer">Select a customer</strong><span id="quotePreviewCustomerContact"></span></div><div><small>QUOTE DATE</small><span id="quotePreviewDate"></span><small>VALID UNTIL</small><span id="quotePreviewValidity" class="is-placeholder">Not specified</span></div></div>
+              <section class="quote-preview-project"><h4 id="quotePreviewTitle">Project title</h4><p id="quotePreviewDescription">Project description will appear here.</p></section>
+              <div class="quote-preview-table-wrap"><table class="quote-preview-table"><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Total</th></tr></thead><tbody id="quotePreviewRows"></tbody></table></div>
+              <div class="quote-preview-totals"><div><span>Items subtotal</span><strong id="quotePreviewSubtotal">${quoteMoney(0)}</strong></div><div><span>Labour (<span id="quoteLabourPreview">0% · ${quoteMoney(0)}</span>)</span><strong id="quotePreviewLabour">${quoteMoney(0)}</strong></div><div class="quote-preview-grand"><span>Grand total</span><strong id="quotePreviewGrandTotal">${quoteMoney(0)}</strong></div></div>
+              <div class="quote-preview-terms"><div><small>PAYMENT TERMS</small><p id="quotePreviewPaymentTerms">No payment terms specified.</p></div><div><small>NOTES &amp; CONDITIONS</small><p id="quotePreviewNotes">No additional notes or conditions.</p></div><p class="quote-deposit-note">No deposit requirement configured.</p></div>
+            </article>
+          </aside>
+        </div>
+        
+<div class="quote-builder-footer">
+  <p class="quote-save-blocker" role="status">
+    Save your itemised quotation securely to your FundiFlow cloud database.
+    Share the customer portal link from the Customers section when you are ready.
+  </p>
+  <div class="quote-builder-actions">
+    <button class="btn btn-secondary" type="button" data-quote-action="legacy">
+      Discard and use basic form
+    </button>
+    <button class="btn btn-secondary" type="button" data-close-modal>
+      Close
+    </button>
+    <button class="btn btn-primary" type="button" data-quote-action="save-draft">
+      Save draft
+    </button>
+  </div>
+</div>
+</form>
+</section>
+</div>`;
+
+
+  const form = modalRoot.querySelector('#quotationBuilderForm');
+  updateQuotationPreview(form);
+  form.querySelector('#quoteCustomer').focus();
+}
+
+async function handleQuotationDraftSave(form, button) {
+  const preview = updateQuotationPreview(form);
+  if (!validateFormInApp(form)) return;
+  if (!preview.valid) {
+    showToast('Please correct the quotation items and labour percentage.');
+    return;
+  }
+  if (!form.elements.customerId.value) {
+    showToast('Please select a customer.');
+    return;
+  }
+  if (!window.FundiFlowDB || typeof window.FundiFlowDB.saveDraftQuotation !== 'function') {
+    showToast('Secure quotation saving is not available.');
+    return;
+  }
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  try {
+    const result = await window.FundiFlowDB.saveDraftQuotation({
+      customerId: form.elements.customerId.value,
+      number: nextNumber('quotations'),
+      title: form.elements.title.value.trim(),
+      description: form.elements.description.value.trim(),
+      validUntil: form.elements.validUntil.value || null,
+      paymentTerms: form.elements.paymentTerms.value.trim(),
+      notes: form.elements.notes.value.trim(),
+      labourPercentage: preview.labourPercentage.text,
+      items: preview.items.map(item => ({
+        name: item.description,
+        quantity: item.quantity.text,
+        unitAmount: item.unitAmount.text
+      }))
+    });
+    const quotations = await window.FundiFlowDB.load('quotations');
+    if (!quotations.some(quotation => quotation.id === result.quotation_id)) {
+      throw new Error('Quotation was saved, but could not be reloaded.');
+    }
+    updateQuotationList(quotations);
+    modalRoot.innerHTML = '';
+    currentPage = 'quotations';
+    document.getElementById('pageCrumb').textContent = pages.quotations;
+    renderPage('quotations');
+    showToast('Itemised quotation saved successfully.');
+  } catch (error) {
+    console.error('Quotation save error:', error);
+    showToast(error.message || 'Could not save quotation.');
+    button.disabled = false;
+    button.textContent = 'Save draft';
+  }
+}
+
+async function handleCreate(form, type) {
+  const values = Object.fromEntries(new FormData(form).entries());
+
+  if (!window.FundiFlowDB) {
+    throw new Error('Central database manager is not loaded.');
+  }
+
+  if (['quotations', 'invoices'].includes(type)) {
+    values.amount = Number(values.amount);
+    values.number = nextNumber(type);
+    values.status = 'Draft';
+
+    if (type === 'invoices') {
+      values.paid = 0;
+    }
+  }
+
+  if (type === 'projects' && values.budget) {
+    values.budget = Number(values.budget);
+  }
+
+  if (type === 'expenses') {
+    values.amount = Number(values.amount);
+  }
+
+  if (type === 'expenses' && !values.projectId) {
+    delete values.projectId;
+  }
+
+  if (type === 'projects' && !values.customerId) {
+    delete values.customerId;
+  }
+
+  const record = await window.FundiFlowDB.create(type, values);
+
+  state[type].push(record);
+
+  saveState();
+  modalRoot.innerHTML = '';
+  renderPage(type);
+
+  showToast(`${configs[type].singular} saved to the cloud.`);
+}
+
+function editRecordStatus(type, id) {
+  if (type === 'quotations') return;
+  const record = state[type]?.find(item => item.id === id);
+  const choices = statusOptions[type];
+  if (!record || !choices) return;
+  const options = choices.map(status => [status, status]);
+  openModal('Update status', `Change the status for ${escapeHTML(record.number || record.title || configs[type].singular)}.`, field('status', 'New status', 'select', { value: record.status || choices[0], choices: options }), 'Save status', 'status', { dataset: `data-record-type="${type}" data-record-id="${escapeHTML(id)}"` });
+}
+
+
+async function handleStatusUpdate(form) {
+  const type = form.dataset.recordType;
+  const id = form.dataset.recordId;
+  const record = state[type]?.find(item => item.id === id);
+  const nextStatus = new FormData(form).get('status');
+
+  const allowedStatuses = type === 'quotations' ? null : statusOptions[type];
+  if (!record || !allowedStatuses?.includes(nextStatus)) return;
+
+  try {
+    const updated = await window.FundiFlowDB.update(type, id, {
+      status: nextStatus
+    });
+
+    Object.assign(record, updated);
+
+    saveState();
+    modalRoot.innerHTML = '';
+    renderPage(type);
+
+    showToast('Status updated and saved to the cloud.');
+  } catch (error) {
+    console.error('Status update failed:', error);
+    showToast('Could not update status: ' + error.message);
+  }
+}
+
+async function deleteRecord(type, id) {
+  const record = state[type]?.find(item => item.id === id);
+
+  if (type === 'quotations' && record && record.status !== 'Draft') {
+    showToast('Only Draft quotations can be deleted.');
+    return;
+  }
+
+  if (!record || !(await confirmInApp(`Delete this ${configs[type].singular}? This cannot be undone.`, 'Delete record'))) return;
+
+  try {
+    if (type === 'customers') {
+      const businessId = window.fundiFlowBusinessId;
+
+      if (!businessId) {
+        throw new Error('Please sign in first.');
+      }
+
+      const { data, error } = await window.supabaseClient
+        .from('customers')
+        .delete()
+        .eq('id', id)
+        .eq('business_id', businessId)
+        .select('id')
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        throw new Error('Customer was not found or could not be deleted.');
+      }
+    }
+
+    if (type === 'quotations') {
+      if (!window.FundiFlowDB || typeof window.FundiFlowDB.remove !== 'function') {
+        throw new Error('Quotation deletion is unavailable until cloud deletion is configured.');
+      }
+
+      await window.FundiFlowDB.remove('quotations', id);
+    }
+
+    if (type === 'invoices') {
+      state.payments = state.payments.filter(
+        payment => payment.invoiceId !== id
+      );
+    }
+
+    state[type] = state[type].filter(item => item.id !== id);
+
+    saveState();
+    renderPage(type);
+    showToast('Record deleted successfully.');
+
+  } catch (error) {
+    console.error('Delete error:', error);
+    showToast(error.message || 'Could not delete record.');
+  }
+}
+
+document.addEventListener('click', event => {
+  const nav = event.target.closest('[data-page]');
+  if (nav) {
+    event.preventDefault();
+    setPage(nav.dataset.page);
+    return;
+  }
+  const actionElement = event.target.closest('[data-action]');
+  if (actionElement) {
+    const action = actionElement.dataset.action;
+    if (action.startsWith('subscription-checkout:')) {
+      openSubscriptionCheckout(action.slice('subscription-checkout:'.length));
+    } else if (action.startsWith('new:')) {
+  newRecord(action.split(':')[1]);
+}
+else if (action.startsWith('edit:')) {
+  const [, type, id] = action.split(':');
+  editCustomer(id);
+}
+else if (action.startsWith('portal:')) {
+  const customerId = action.slice('portal:'.length);
+  generateCustomerLink(customerId);
+}
+    else if (action.startsWith('status:')) {
+      const [, type, id] = action.split(':');
+      editRecordStatus(type, id);
+    }
+    else if (action.startsWith('delete:')) {
+      const [, type, id] = action.split(':');
+      deleteRecord(type, id);
+    } else if (action === 'export') {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'fundiflow-workspace.json';
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+    return;
+  }
+  // Close only when the backdrop itself is clicked, or a close/cancel button is clicked.
+  // Do not use closest('[data-close-modal]') here: the backdrop surrounds the modal,
+  // so that would also close the dialog when users click inside it.
+  if (
+    event.target.matches('.modal-backdrop') ||
+    event.target.closest('.modal-close, button[data-close-modal]')
+  ) {
+    modalRoot.innerHTML = '';
+  }
+  if (event.target.closest('.notice-close')) event.target.closest('.notice').remove();
+  if (event.target.closest('#mobileMenu')) {
+    const open = document.getElementById('sidebar').classList.toggle('open');
+    document.querySelector('.app-shell').classList.toggle('nav-open', open);
+    document.getElementById('mobileMenu').setAttribute('aria-expanded', String(open));
+  }
+  if (event.target.closest('#sidebarBackdrop')) {
+    document.getElementById('sidebar').classList.remove('open');
+    document.querySelector('.app-shell').classList.remove('nav-open');
+    document.getElementById('mobileMenu').setAttribute('aria-expanded', 'false');
+  }
+  if (event.target.closest('#sidebarCollapse')) {
+    const collapsed = document.body.classList.toggle('sidebar-collapsed');
+    const control = document.getElementById('sidebarCollapse');
+    control.setAttribute('aria-pressed', String(collapsed));
+    control.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    control.textContent = collapsed ? '⇥' : '⇤';
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+
+  document.getElementById('sidebar').classList.remove('open');
+  document.querySelector('.app-shell').classList.remove('nav-open');
+  document.getElementById('mobileMenu').setAttribute('aria-expanded', 'false');
+  if (modalRoot.querySelector('#quotationBuilderForm')) modalRoot.innerHTML = '';
+  else if (modalRoot.querySelector('#subscriptionCheckoutForm')) modalRoot.innerHTML = '';
+});
+
+modalRoot.addEventListener('click', async event => {
+  const action = event.target.closest('[data-quote-action]');
+  const form = modalRoot.querySelector('#quotationBuilderForm');
+  if (!action || !form) return;
+
+  if (action.dataset.quoteAction === 'legacy') {
+    if (!(await confirmInApp('This will discard the itemised preview. The next form creates a separate basic single-amount quotation and does not include these item rows. Continue?', 'Switch quotation form'))) return;
+    modalRoot.innerHTML = '';
+    openBasicQuotationForm();
+    return;
+      } else if (action.dataset.quoteAction === 'save-draft') {
+    handleQuotationDraftSave(form, action);
+    return;
+  } else if (action.dataset.quoteAction === 'add-item') {
+    const body = form.querySelector('#quoteItemsBody');
+    body.insertAdjacentHTML('beforeend', quoteItemRow(body.querySelectorAll('[data-quote-item]').length));
+    body.querySelector('tr:last-child [data-item-field="description"]').focus();
+  } else if (action.dataset.quoteAction === 'remove-item') {
+    action.closest('[data-quote-item]')?.remove();
+  }
+
+  updateQuotationPreview(form);
+});
+
+modalRoot.addEventListener('input', event => {
+  const form = event.target.closest('#quotationBuilderForm');
+  if (form) updateQuotationPreview(form);
+});
+
+modalRoot.addEventListener('change', event => {
+  const form = event.target.closest('#quotationBuilderForm');
+  if (form) updateQuotationPreview(form);
+});
+
+modalRoot.addEventListener('submit', event => {
+  if (event.target.id === 'quotationBuilderForm') event.preventDefault();
+  if (event.target.id === 'subscriptionCheckoutForm') event.preventDefault();
+});
+
+content.addEventListener('input', event => {
+  if (event.target.id !== 'listSearch') return;
+  const query = event.target.value.trim().toLowerCase();
+  content.querySelectorAll('tbody tr[data-search]').forEach(row => { row.hidden = !row.dataset.search.includes(query); });
+});
+
+content.addEventListener('submit', async event => {
+  if (event.target.id === 'founderCodeForm') {
+    event.preventDefault();
+    await handleFounderCodeRedemption(event.target);
+    return;
+  }
+
+  if (event.target.id === 'settingsForm') {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.target).entries());
+    state.business = { ...state.business, ...values };
+    saveState();
+    renderPage('settings');
+    showToast('Business details saved.');
+  }
+});
+
+
+modalRoot.addEventListener('submit', async event => {
+  if (event.target.id === 'subscriptionCheckoutForm') {
+    event.preventDefault();
+    if (!validateFormInApp(event.target)) return;
+    await handleSubscriptionCheckout(event.target);
+    return;
+  }
+
+  if (event.target.id !== 'recordForm') return;
+
+  event.preventDefault();
+
+  const form = event.target;
+
+  if (!validateFormInApp(form)) return;
+
+  const submitButton = form.querySelector('[type="submit"]');
+
+  if (submitButton) submitButton.disabled = true;
+
+  try {
+    if (form.dataset.form === 'status') {
+  await handleStatusUpdate(form);
+} else if (form.dataset.form === 'customer-edit') {
+  await handleCustomerEdit(form);
+} else {
+  await handleCreate(form, form.dataset.form);
+}
+  } catch (error) {
+    console.error('FundiFlow save error:', error);
+    showToast(error.message || 'Could not save. Please try again.');
+
+    if (submitButton) submitButton.disabled = false;
+  }
+});
+
+document.getElementById('year').textContent = new Date().getFullYear();
+const sideName = document.getElementById('businessNameSide');
+if (sideName) sideName.textContent = state.business.name || 'My business';
+setPage('dashboard');
+
+
+window.loadCloudCustomers = async function () {
+  if (!window.fundiFlowBusinessId) {
+    throw new Error('Business ID not found. Please sign in again.');
+  }
+
+  if (!window.FundiFlowDB) {
+    throw new Error('Central database manager is not loaded.');
+  }
+
+  const records = await window.FundiFlowDB.loadAll();
+
+  state.customers = records.customers || [];
+  state.quotations = records.quotations || [];
+  state.invoices = records.invoices || [];
+  state.projects = records.projects || [];
+  state.expenses = records.expenses || [];
+  state.payments = records.payments || [];
+
+  saveState();
+  renderPage(currentPage);
+
+};

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05070c">
+  <meta name="description" content="FundiFlow helps fundis and contractors manage customers, quotations, invoices, projects and expenses.">
+  <title>FundiFlow | Business workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="aurora.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="quotation-builder.css">
+</head>
+<body>
+  <div id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <button class="theme-toggle auth-theme-toggle" type="button" data-theme-toggle>Theme</button>
+    <div class="auth-brand">
+      <span class="brand-mark">F<span>F</span></span>
+      <span class="brand-name">Fundi<span>Flow</span></span>
+    </div>
+
+    <h1 id="authTitle">Welcome to FundiFlow</h1>
+    <p id="authDescription">Sign in to manage your business.</p>
+
+    <form id="authForm">
+      <div class="field">
+        <label for="authEmail">Email address</label>
+        <input id="authEmail" type="email" required placeholder="you@example.com">
+      </div>
+
+      <div class="field">
+        <label for="authPassword">Password</label>
+        <input id="authPassword" type="password" required minlength="6" placeholder="At least 6 characters">
+      </div>
+
+      <div id="businessNameField" class="field" hidden>
+        <label for="authBusinessName">Business name</label>
+        <input id="authBusinessName" type="text" maxlength="100" placeholder="Your business name">
+      </div>
+
+      <div id="authMessage" class="auth-message" role="status"></div>
+
+      <button id="authSubmit" class="btn btn-primary auth-submit" type="submit">
+        Sign in
+      </button>
+      <button id="forgotPassword" class="auth-link" type="button">Forgot password?</button>
+    </form>
+
+    <form id="passwordResetForm" hidden>
+      <div class="field">
+        <label for="newPassword">New password</label>
+        <input id="newPassword" type="password" required minlength="8" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="confirmNewPassword">Confirm new password</label>
+        <input id="confirmNewPassword" type="password" required minlength="8" autocomplete="new-password">
+      </div>
+      <div id="passwordResetMessage" class="auth-message" role="status"></div>
+      <div class="auth-reset-actions">
+        <button id="passwordResetSubmit" class="btn btn-primary" type="submit">Update password</button>
+        <button id="cancelPasswordReset" class="auth-link" type="button">Back to sign in</button>
+      </div>
+    </form>
+
+    <p class="auth-switch">
+      <span id="authSwitchText">Don't have an account?</span>
+      <button id="authSwitch" type="button">Create account</button>
+    </p>
+  </div>
+</div>
+  <div class="app-shell">
+    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation"></button>
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#overview" data-page="dashboard" aria-label="FundiFlow home"><span class="brand-mark">F<span>F</span></span><span class="brand-name">Fundi<span>Flow</span></span></a>
+      <div class="business-switcher"><span class="business-avatar">F</span><span class="business-label"><small>WORKSPACE</small><strong id="businessNameSide">My business</strong></span><span class="chevron">⌄</span></div>
+      <p class="nav-heading">WORKSPACE</p>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span>Overview</button>
+        <button class="nav-link" data-page="customers"><span class="nav-icon">♙</span>Customers</button>
+        <button class="nav-link" data-page="quotations"><span class="nav-icon">▤</span>Quotations</button>
+        <button class="nav-link" data-page="invoices"><span class="nav-icon">▧</span>Invoices</button>
+        <button class="nav-link" data-page="projects"><span class="nav-icon">▣</span>Projects</button>
+        <button class="nav-link" data-page="expenses"><span class="nav-icon">↘</span>Expenses</button>
+      </nav>
+      <p class="nav-heading nav-heading-spaced">BUSINESS</p>
+      <nav class="main-nav" aria-label="Business navigation">
+        <button class="nav-link" data-page="reports"><span class="nav-icon">▥</span>Reports</button>
+        <button class="nav-link" data-page="subscription"><span class="nav-icon">◇</span>Subscription</button>
+        <button class="nav-link" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="help-card"><div class="help-icon">✦</div><strong>Need a hand?</strong><p>Keep your business organized with FundiFlow.</p><button type="button" data-page="settings">Workspace settings <span>→</span></button></div><div class="profile"><span class="profile-avatar">FF</span><span><strong>Workspace owner</strong><small>Cloud account</small></span><button id="signOutButton" class="profile-menu" type="button" aria-label="Sign out" title="Sign out">↪</button></div></div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar"><button class="sidebar-collapse" id="sidebarCollapse" type="button" aria-label="Collapse sidebar" aria-pressed="false">⇤</button><button class="mobile-menu" id="mobileMenu" type="button" aria-label="Open navigation" aria-expanded="false">☰</button><div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="pageCrumb">Overview</strong></div><div class="top-actions"><span class="local-badge"><i></i>Cloud workspace</span><button class="theme-toggle" type="button" data-theme-toggle>Theme</button><span class="top-avatar">FF</span></div></header>
+      <div class="notice" id="workspaceNotice"><span class="notice-icon">i</span><span><strong>Cloud account:</strong> Core records load from your Supabase business account. Payment recording is unavailable until a verified backend operation is configured. A cloud loading failure keeps the workspace unavailable instead of using another account's cached records.</span><button class="notice-close" type="button" aria-label="Dismiss notice">×</button></div>
+      <section class="page-content" id="pageContent" aria-live="polite"></section>
+      <footer class="footer"><span>FundiFlow · Business workspace</span><span>© <span id="year"></span> FundiFlow</span></footer>
+    </main>
+  </div>
+  <div class="modal-root" id="modalRoot"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="database.js"></script>
+<script src="theme.js"></script>
+<script src="script.js"></script>
+<script src="auth.js"></script>
+</body>
+</html>

@@ -1,0 +1,610 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#050813">
+  <meta name="referrer" content="no-referrer">
+  <title>FundiFlow | Customer Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="aurora.css">
+  <link rel="stylesheet" href="portal.css">
+</head>
+
+<body class="portal-body">
+
+<header class="portal-header">
+  <a class="portal-brand" href="#portalTop" aria-label="FundiFlow customer portal">
+    <span class="brand-mark">F<span>F</span></span>
+    <span class="brand-name">Fundi<span>Flow</span></span>
+  </a>
+  <div class="portal-company">
+    <small>YOUR BUSINESS</small>
+    <strong id="portalBusinessName">Customer portal</strong>
+  </div>
+  <button class="theme-toggle" type="button" data-theme-toggle>Theme</button>
+</header>
+
+<main class="portal-main" id="portalTop">
+
+  <div class="welcome">
+    <span class="eyebrow">CUSTOMER WORKSPACE</span>
+    <h2>Welcome to your Customer Portal</h2>
+    <p>View your work, quotations and payments here.</p>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <h3>Total Invoices</h3>
+      <p id="invoiceCount">—</p>
+    </div>
+
+    <div class="card">
+      <h3>Total Paid</h3>
+      <p id="totalPaid">—</p>
+    </div>
+
+    <div class="card">
+      <h3>Outstanding Balance</h3>
+      <p id="balance">—</p>
+    </div>
+  </div>
+
+  <div class="section" id="customerQuotationsSection">
+    <h3>My Quotations</h3>
+    <div id="quotations" class="portal-records">
+      <div class="portal-skeleton" role="status" aria-label="Loading quotations"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+
+  <div class="section" id="customerInvoicesSection">
+    <h3>My Invoices</h3>
+    <div id="invoices" class="portal-records">
+      <div class="portal-skeleton" role="status" aria-label="Loading invoices"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+
+  <div class="section" id="customerProjectsSection">
+    <h3>Project Progress</h3>
+    <div id="projects" class="portal-records">
+      <div class="portal-skeleton" role="status" aria-label="Loading projects"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+
+  <div class="section" id="customerPaymentsSection">
+    <h3>Payment History</h3>
+    <div id="payments" class="portal-records">
+      <div class="portal-skeleton" role="status" aria-label="Loading payments"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+
+  <div class="notice" id="portalMessage" role="status" aria-live="polite">
+    Securely connecting to your customer account...
+  </div>
+
+</main>
+
+<footer class="portal-footer">Powered by FundiFlow</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="theme.js"></script>
+
+<script>
+function money(amount) {
+  return 'KSh ' + Number(amount || 0).toLocaleString('en-KE');
+}
+
+function showEmpty(id, message) {
+  document.getElementById(id).innerHTML =
+    '<p class="empty">' + message + '</p>';
+}
+
+function addRecord(container, title, details, status) {
+  const article = document.createElement('article');
+  article.className = 'record';
+
+  const heading = document.createElement('h4');
+  heading.textContent = title;
+  article.appendChild(heading);
+
+  details.forEach(detail => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = detail;
+    article.appendChild(paragraph);
+  });
+
+  if (status) {
+    const badge = document.createElement('span');
+    badge.className = 'status';
+    badge.textContent = status;
+    article.appendChild(badge);
+  }
+
+  container.appendChild(article);
+}
+
+function quotationNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function quoteMoneyValue(value) {
+  const amount = quotationNumber(value);
+  if (amount === null) return 'Not available';
+  return new Intl.NumberFormat('en-KE', {
+    style: 'currency',
+    currency: 'KES',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(amount);
+}
+
+function appendQuotationBreakdown(article, quotation) {
+  if (!Array.isArray(quotation.items) || quotation.items.length === 0) {
+    const legacy = document.createElement('p');
+    legacy.className = 'legacy-quotation-note';
+    legacy.textContent =
+      'Legacy quotation · itemised details are not available. The saved total above is unchanged.';
+    article.appendChild(legacy);
+    return;
+  }
+
+  const section = document.createElement('section');
+  section.className = 'quotation-breakdown';
+  const heading = document.createElement('h5');
+  heading.textContent = 'Itemised breakdown';
+  section.appendChild(heading);
+
+  const tableWrap = document.createElement('div');
+  tableWrap.className = 'quotation-items-wrap';
+  const table = document.createElement('table');
+  table.className = 'quotation-items';
+  const thead = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  ['Item', 'Quantity', 'Unit amount', 'Total'].forEach(label => {
+    const th = document.createElement('th');
+    th.textContent = label;
+    headerRow.appendChild(th);
+  });
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  quotation.items.forEach(item => {
+    const row = document.createElement('tr');
+    const quantity = quotationNumber(item.quantity);
+    const values = [
+      item.item_name || 'Item',
+      quantity !== null
+        ? new Intl.NumberFormat('en-KE', { maximumFractionDigits: 3 })
+          .format(quantity)
+        : 'Not available',
+      quoteMoneyValue(item.unit_price),
+      quoteMoneyValue(item.line_total)
+    ];
+    values.forEach(value => {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    tbody.appendChild(row);
+  });
+  table.appendChild(tbody);
+  tableWrap.appendChild(table);
+  section.appendChild(tableWrap);
+
+  const totals = document.createElement('dl');
+  totals.className = 'quotation-breakdown-totals';
+  const labourPercentage = quotationNumber(quotation.labour_percentage);
+  const totalRows = [
+    ['Items subtotal', quoteMoneyValue(quotation.subtotal)],
+    [
+      `Labour (${labourPercentage !== null
+        ? new Intl.NumberFormat('en-KE', { maximumFractionDigits: 2 })
+          .format(labourPercentage)
+        : 'Not available'}%)`,
+      quoteMoneyValue(quotation.labour_amount)
+    ],
+    ['Grand total', quoteMoneyValue(quotation.amount)]
+  ];
+  totalRows.forEach(([label, amount], index) => {
+    const row = document.createElement('div');
+    row.className = index === totalRows.length - 1
+      ? 'quotation-breakdown-grand'
+      : '';
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const value = document.createElement('dd');
+    value.textContent = amount;
+    row.append(term, value);
+    totals.appendChild(row);
+  });
+  section.appendChild(totals);
+  article.appendChild(section);
+}
+
+function displayQuotations(records) {
+  const container = document.getElementById('quotations');
+  container.replaceChildren();
+
+  if (!records.length) {
+    showEmpty('quotations', 'No quotations available yet.');
+    return;
+  }
+
+  records.forEach(q => {
+    const article = document.createElement('article');
+    article.className = 'record';
+
+    const heading = document.createElement('h4');
+    heading.textContent = q.quotation_number || 'Quotation';
+    article.appendChild(heading);
+
+    const optionalDetails = [
+      ['Project description', q.project_description || q.projectDescription],
+      ['Payment terms', q.payment_terms || q.paymentTerms],
+      ['Notes and conditions', q.notes]
+    ];
+    const details = [
+      'Project title: ' + (q.title || 'Not specified'),
+      'Amount: ' + money(q.amount),
+      'Valid until: ' + (q.valid_until || 'Not specified'),
+      ...optionalDetails
+        .filter(([, value]) => typeof value === 'string' && value.trim())
+        .map(([label, value]) => `${label}: ${value.trim()}`)
+    ];
+
+    details.forEach(detail => {
+      const p = document.createElement('p');
+      p.textContent = detail;
+      article.appendChild(p);
+    });
+
+    appendQuotationBreakdown(article, q);
+
+    const status = document.createElement('span');
+    status.className = 'status';
+    status.textContent = q.status || 'Pending';
+    article.appendChild(status);
+
+    if (['Sent', 'Viewed'].includes(q.status)) {
+      const actions = document.createElement('div');
+      actions.style.marginTop = '15px';
+
+      const accept = document.createElement('button');
+      accept.type = 'button';
+      accept.className = 'btn btn-primary';
+      accept.textContent = 'Accept quotation';
+
+      accept.onclick = async () => {
+        try {
+          await respondToQuotation(q.id, 'Accepted');
+        } catch (error) {
+          document.getElementById('portalMessage').textContent =
+            error.message || 'Something went wrong. Please try again.';
+        }
+      };
+
+      const reject = document.createElement('button');
+      reject.type = 'button';
+      reject.className = 'btn btn-danger';
+      reject.textContent = 'Reject quotation';
+
+      reject.onclick = () => openRejectionModal(q.id);
+
+      actions.append(accept, reject);
+      article.appendChild(actions);
+    }
+
+    container.appendChild(article);
+  });
+}
+
+function displayInvoices(records) {
+  const container = document.getElementById('invoices');
+  container.replaceChildren();
+
+  if (!records.length) {
+    showEmpty('invoices', 'No invoices available yet.');
+    return;
+  }
+
+  records.forEach(invoice => {
+    addRecord(container,
+      invoice.invoice_number || 'Invoice',
+      [
+        'Description: ' + (invoice.title || 'Not specified'),
+        'Total: ' + money(invoice.amount),
+        'Paid: ' + money(invoice.amount_paid),
+        'Balance: ' + money(
+          Math.max(0, Number(invoice.amount || 0) -
+          Number(invoice.amount_paid || 0))
+        ),
+        'Due date: ' + (invoice.due_date || 'Not specified')
+      ],
+      invoice.status || 'Pending'
+    );
+  });
+}
+
+function displayProjects(records) {
+  const container = document.getElementById('projects');
+  container.replaceChildren();
+
+  if (!records.length) {
+    showEmpty('projects', 'No projects available yet.');
+    return;
+  }
+
+  records.forEach(project => {
+    addRecord(container,
+      project.project_name || 'Project',
+      [
+        'Start date: ' + (project.start_date || 'Not specified'),
+        'Due date: ' + (project.due_date || 'Not specified'),
+        'Budget: ' + money(project.budget)
+      ],
+      project.status || 'Planning'
+    );
+  });
+}
+
+function displayPayments(records) {
+  const container = document.getElementById('payments');
+  container.replaceChildren();
+
+  const verifiedPayments = records.filter(payment => payment.verified === true);
+  if (!verifiedPayments.length) {
+    showEmpty('payments', 'No verified payments available yet.');
+    return;
+  }
+
+  verifiedPayments.forEach(payment => {
+    addRecord(container,
+      'Payment',
+      [
+        'Amount: ' + money(payment.amount),
+        'Method: ' + (payment.payment_method || 'Not specified'),
+        'Reference: ' + (payment.transaction_reference || 'Not specified'),
+        'Date: ' + (payment.created_at
+          ? new Date(payment.created_at).toLocaleDateString()
+          : 'Not specified')
+      ],
+      'Verified'
+    );
+  });
+}
+
+function openRejectionModal(quotationId) {
+  const previousFocus = document.activeElement;
+  const overlay = document.createElement('div');
+  overlay.className = 'rejection-overlay';
+
+  const modal = document.createElement('div');
+  modal.className = 'rejection-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'rejectionModalTitle');
+
+  modal.innerHTML = `
+    <h2 id="rejectionModalTitle">Reject quotation</h2>
+    <p>Please tell the fundi why you are rejecting this quotation.</p>
+
+    <div class="field">
+      <label for="rejectionReasonInput">Your reason</label>
+      <textarea
+        id="rejectionReasonInput"
+        placeholder="Enter your reason..."
+        aria-describedby="rejectionError"
+        required
+      ></textarea>
+    </div>
+
+    <p id="rejectionError"
+       class="rejection-error"
+       role="alert"
+       aria-live="polite"></p>
+
+    <div class="rejection-actions">
+      <button id="cancelRejection" class="btn btn-secondary" type="button">
+        Cancel
+      </button>
+
+      <button id="submitRejection" class="btn btn-danger" type="button">
+        Submit rejection
+      </button>
+    </div>
+  `;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  const closeModal = () => {
+    overlay.remove();
+    previousFocus?.focus();
+    document.removeEventListener('keydown', onKeyDown);
+  };
+
+  const onKeyDown = event => {
+    if (event.key === 'Escape') closeModal();
+  };
+
+  document.addEventListener('keydown', onKeyDown);
+  modal.querySelector('#rejectionReasonInput').focus();
+
+  modal.querySelector('#cancelRejection').onclick = () => {
+    closeModal();
+  };
+
+  modal.querySelector('#submitRejection').onclick = async () => {
+    const reason = modal.querySelector('#rejectionReasonInput').value.trim();
+    const error = modal.querySelector('#rejectionError');
+    const button = modal.querySelector('#submitRejection');
+
+    if (!reason) {
+      error.textContent = 'Please enter a rejection reason.';
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = 'Submitting...';
+
+    try {
+      await respondToQuotation(quotationId, 'Rejected', reason);
+      closeModal();
+    } catch (e) {
+      error.textContent = e.message || 'Could not submit your response.';
+      button.disabled = false;
+      button.textContent = 'Submit rejection';
+    }
+  };
+}
+
+async function respondToQuotation(quotationId, decision, reason = '') {
+  const token = new URLSearchParams(window.location.search).get('token');
+
+  try {
+    const { data, error } =
+      await window.supabaseClient.functions.invoke('customer-portal', {
+        body: {
+          action: 'respond_to_quotation',
+          token,
+          quotation_id: quotationId,
+          decision,
+          rejection_reason: reason
+        }
+      });
+
+    if (error) throw error;
+    if (!data || !data.success) {
+      throw new Error(data?.error || 'Could not save your response.');
+    }
+
+    await loadCustomerPortal();
+    document.getElementById('portalMessage').textContent =
+      data.message || 'Your response has been saved.';
+
+  } catch (error) {
+    console.error('Quotation response failed:', error);
+
+    let message = error.message || 'Something went wrong.';
+
+    if (error.context) {
+      try {
+        const details = await error.context.json();
+        message = details.error || details.message || message;
+      } catch (e) {
+        console.error('Could not read server error:', e);
+      }
+    }
+
+    throw new Error(message);
+  }
+}
+
+async function loadCustomerPortal() {
+  const message = document.getElementById('portalMessage');
+  const token = new URLSearchParams(window.location.search).get('token');
+
+  if (!token) {
+    message.textContent =
+      'Please open the private customer link sent to you.';
+    showEmpty('quotations', 'Open your private link to view quotations.');
+    showEmpty('invoices', 'Open your private link to view invoices.');
+    showEmpty('projects', 'Open your private link to view project progress.');
+    showEmpty('payments', 'Open your private link to view payment history.');
+    return;
+  }
+
+  try {
+    const { data, error } =
+      await window.supabaseClient.functions.invoke(
+        'customer-portal',
+        {
+          body: {
+            action: 'view',
+            token: token
+          }
+        }
+      );
+
+    if (error) throw error;
+
+    if (!data || !data.success) {
+      throw new Error(
+        data?.error || 'Could not verify your customer link.'
+      );
+    }
+
+    const quotations = data.quotations || [];
+    const invoices = data.invoices || [];
+    const projects = data.projects || [];
+    const payments = (data.payments || [])
+      .filter(payment => payment.verified === true);
+
+    const quotationOnly = data.portal_mode === 'quotation';
+    document.querySelector('.cards').hidden = quotationOnly;
+    document.getElementById('customerInvoicesSection').hidden = quotationOnly;
+    document.getElementById('customerProjectsSection').hidden = quotationOnly;
+    document.getElementById('customerPaymentsSection').hidden = quotationOnly;
+    document.querySelector('.welcome h2').textContent =
+      quotationOnly ? 'Review your quotation' : 'Welcome, ' + data.customer.name;
+    document.querySelector('.welcome p').textContent =
+      quotationOnly
+        ? `A quotation from ${data.business.business_name} is ready for your review.`
+        : 'Your business: ' + data.business.business_name;
+    document.getElementById('portalBusinessName').textContent =
+      data.business.business_name || 'Customer portal';
+
+    const totalPaid = payments.reduce(
+      (sum, payment) => sum + Number(payment.amount || 0), 0
+    );
+
+    const balance = invoices.reduce(
+      (sum, invoice) =>
+        sum + Math.max(
+          0,
+          Number(invoice.amount || 0) -
+          Number(invoice.amount_paid || 0)
+        ),
+      0
+    );
+
+    document.getElementById('invoiceCount').textContent =
+      invoices.length;
+
+    document.getElementById('totalPaid').textContent =
+      money(totalPaid);
+
+    document.getElementById('balance').textContent =
+      money(balance);
+
+    displayQuotations(quotations);
+    displayInvoices(invoices);
+    displayProjects(projects);
+    displayPayments(payments);
+
+    message.textContent =
+      'Your customer information loaded successfully.';
+
+  } catch (error) {
+    console.error('Customer portal error:', error);
+    message.textContent =
+      error.message || 'Unable to load your customer information.';
+    showEmpty('quotations', 'Unable to load quotations right now.');
+    showEmpty('invoices', 'Unable to load invoices right now.');
+    showEmpty('projects', 'Unable to load projects right now.');
+    showEmpty('payments', 'Unable to load payment history right now.');
+  }
+}
+
+loadCustomerPortal();
+</script>
+
+</body>
+</html>

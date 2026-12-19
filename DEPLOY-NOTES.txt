@@ -1,0 +1,22 @@
+FUNDIFLOW WEBSITE - FIRST DEPLOY
+
+This is a static website bundle. Keep index.html, customer-portal.html, all CSS files,
+all JavaScript files, and supabase-config.js together in the same folder.
+
+Deploy the contents of this folder to Netlify (manual deploy / Netlify Drop).
+Do not deploy only index.html.
+
+The Supabase customer-portal Edge Function and database remain hosted in Supabase;
+this website bundle does not replace or redeploy those backend services.
+
+Security:
+- supabase-config.js contains the Supabase publishable browser key, which is intended
+  for frontend use.
+- Never add a Supabase service_role key to this folder.
+- Customer portal links are private bearer links: anyone who has a link may open
+  that customer's portal. Keep links private.
+
+WhatsApp:
+- The WhatsApp share action pre-fills only the customer portal URL.
+- The user still reviews and presses Send inside WhatsApp; FundiFlow does not
+  send WhatsApp messages automatically.
