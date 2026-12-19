@@ -709,15 +709,16 @@ async function refreshSubscriptionPage() {
     const subscription = result.subscription;
     document.getElementById('subscriptionCurrentPlan').textContent =
       subscription.plan || 'Free';
+    const isLifetime = subscription.is_lifetime === true;
     document.getElementById('subscriptionBillingStatus').textContent =
-      subscription.status || 'active';
+      isLifetime ? 'Lifetime access' : (subscription.status || 'active');
     document.getElementById('subscriptionPeriodStart').textContent =
       subscriptionDate(subscription.current_period_start);
     document.getElementById('subscriptionPeriodEnd').textContent =
-      subscriptionDate(subscription.current_period_end);
+      isLifetime ? 'No renewal required' : subscriptionDate(subscription.current_period_end);
     const badge = document.getElementById('subscriptionStatusBadge');
     badge.className = 'subscription-status';
-    badge.textContent = subscription.status || 'active';
+    badge.textContent = isLifetime ? 'Lifetime' : (subscription.status || 'active');
 
     body.replaceChildren();
     if (!result.transactions.length) {
@@ -1387,9 +1388,10 @@ async function hasProfessionalPdfAccess() {
   const paidPlan = ['starter', 'growth', 'business'].includes(plan);
   const activeStatus = ['active', 'trialing'].includes(status);
   const endValue = subscription?.current_period_end;
+  const isLifetime = subscription?.is_lifetime === true;
   const periodIsCurrent = !endValue || new Date(endValue).getTime() > Date.now();
 
-  return paidPlan && activeStatus && periodIsCurrent;
+  return paidPlan && activeStatus && (isLifetime || periodIsCurrent);
 }
 
 async function handleQuotationPdfExport(form, button) {
