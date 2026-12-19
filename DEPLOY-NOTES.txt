@@ -20,3 +20,15 @@ WhatsApp:
 - The WhatsApp share action pre-fills only the customer portal URL.
 - The user still reviews and presses Send inside WhatsApp; FundiFlow does not
   send WhatsApp messages automatically.
+
+Professional quotation PDFs:
+- The itemised quotation builder includes a Download PDF action.
+- Export checks the signed-in business subscription using the Supabase
+  subscription-status Edge Function each time. Only active Starter, Growth,
+  and Business subscriptions can continue to the browser print dialog.
+- On the print dialog, choose “Save as PDF” to save or share the quotation.
+- Free/inactive plans are redirected to Subscription & billing to upgrade.
+- This gate protects the website's PDF export action. Keep subscription-status
+  authorization and subscription records authoritative in Supabase; do not
+  treat browser-side UI checks as a substitute for backend authorization on
+  any future server-generated documents or paid APIs.

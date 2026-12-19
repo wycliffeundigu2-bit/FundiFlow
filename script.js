@@ -1290,6 +1290,85 @@ function updateQuotationPreview(form) {
   return { items, labourPercentage, subtotal, labour, grandTotal, valid: calculationsValid };
 }
 
+/**
+ * Professional quotation PDF export is a paid feature.
+ * Always read the entitlement from the authenticated Supabase function; never
+ * trust a plan value supplied by browser storage or the page itself.
+ */
+async function hasProfessionalPdfAccess() {
+  if (!window.FundiFlowDB || typeof window.FundiFlowDB.loadSubscriptionStatus !== 'function') {
+    throw new Error('Subscription verification is unavailable. Please try again shortly.');
+  }
+
+  const result = await window.FundiFlowDB.loadSubscriptionStatus();
+  const subscription = result && result.subscription;
+  const plan = String(subscription?.plan || 'Free').trim().toLowerCase();
+  const status = String(subscription?.status || '').trim().toLowerCase();
+  const paidPlan = ['starter', 'growth', 'business'].includes(plan);
+  const activeStatus = ['active', 'trialing'].includes(status);
+  const endValue = subscription?.current_period_end;
+  const periodIsCurrent = !endValue || new Date(endValue).getTime() > Date.now();
+
+  return paidPlan && activeStatus && periodIsCurrent;
+}
+
+async function handleQuotationPdfExport(form, button) {
+  // Open synchronously from the click gesture so browser popup blockers do not
+  // suppress the print/PDF window while the secure entitlement check runs.
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    showToast('Allow pop-ups for FundiFlow to download a quotation PDF.');
+    return;
+  }
+
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Verifying plan…';
+
+  try {
+    const allowed = await hasProfessionalPdfAccess();
+    if (!allowed) {
+      printWindow.close();
+      showToast('Professional PDFs require an active Starter, Growth or Business plan.');
+      setPage('subscription');
+      return;
+    }
+
+    const preview = form.querySelector('#quotationPreview');
+    if (!preview) throw new Error('The quotation preview is not available.');
+
+    const styleLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+      .map(link => `<link rel="stylesheet" href="${link.href}">`).join('');
+    const printStyles = `
+      <style>
+        @page { size: A4; margin: 14mm; }
+        html, body { margin: 0; padding: 0; background: #fff !important; color: #172033 !important; }
+        body { font-family: Arial, sans-serif; }
+        .quote-preview { width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: 0 !important; background: #fff !important; color: #172033 !important; }
+        .quote-preview * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .quote-preview-header, .quote-preview-meta, .quote-preview-project, .quote-preview-table-wrap, .quote-preview-totals, .quote-preview-terms { break-inside: avoid; }
+        .quote-preview-table { width: 100%; border-collapse: collapse; }
+        .quote-preview-table tr { break-inside: avoid; }
+        .quote-preview-terms { margin-top: 22px; }
+      </style>`;
+
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FundiFlow quotation</title>${styleLinks}${printStyles}</head><body>${preview.outerHTML}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.onload = () => {
+      printWindow.focus();
+      printWindow.print();
+    };
+  } catch (error) {
+    printWindow.close();
+    showToast(error.message || 'Could not verify your subscription or prepare the PDF.');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalLabel;
+  }
+}
+
 function openQuotationBuilder() {
   const today = new Date().toISOString().slice(0, 10);
   const customers = selectChoices(state.customers, 'Choose a customer');
@@ -1365,6 +1444,9 @@ function openQuotationBuilder() {
     </button>
     <button class="btn btn-secondary" type="button" data-close-modal>
       Close
+    </button>
+    <button class="btn btn-secondary" type="button" data-quote-action="export-pdf" title="Requires an active Starter, Growth or Business subscription">
+      Download PDF · Starter+
     </button>
     <button class="btn btn-primary" type="button" data-quote-action="save-draft">
       Save draft
@@ -1664,6 +1746,9 @@ modalRoot.addEventListener('click', async event => {
     return;
       } else if (action.dataset.quoteAction === 'save-draft') {
     handleQuotationDraftSave(form, action);
+    return;
+  } else if (action.dataset.quoteAction === 'export-pdf') {
+    handleQuotationPdfExport(form, action);
     return;
   } else if (action.dataset.quoteAction === 'add-item') {
     const body = form.querySelector('#quoteItemsBody');
