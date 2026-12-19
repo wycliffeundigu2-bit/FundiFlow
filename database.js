@@ -357,6 +357,18 @@ async function load(type) {
     return invokeSubscriptionFunction('subscription-status', {});
   }
 
+  async function redeemFounderCode(code) {
+    const { data, error } = await client().rpc('redeem_founder_code', {
+      p_code: String(code || '').trim().toUpperCase(),
+      p_business_id: businessId()
+    });
+    if (error) throw error;
+    if (!data || data.success !== true) {
+      throw new Error(data?.error || 'The founder code could not be redeemed.');
+    }
+    return data;
+  }
+
 
  window.FundiFlowDB = {
     load,
