@@ -348,26 +348,38 @@ async function load(type) {
   }
 
   async function invokeSubscriptionFunction(name, body) {
-    const { data, error } = await client().functions.invoke(name, { body });
+  const { data, error } = await client().functions.invoke(name, { body });
 
-    if (error) {
-      let message = error.message || 'The subscription service could not be reached.';
-      if (error.context) {
-        try {
-          const response = await error.context.json();
-          message = response.error || response.message || message;
-        } catch (readError) {
-          console.warn('Could not read the subscription service error response.', readError);
-        }
+  if (error) {
+    let message = error.message || "The subscription service could not be reached.";
+
+    console.error("Subscription Edge Function error:", error);
+    console.error("Error context:", error.context);
+
+    const context = error.context;
+
+    if (context && typeof context.json === "function") {
+      try {
+        const response = await context.clone().json();
+        message = response.error || response.message || message;
+      } catch (readError) {
+        console.warn("Could not read Edge Function response:", readError);
       }
-      throw new Error(message);
+    } else if (context?.message) {
+      message = context.message;
     }
 
-    if (!data || data.success !== true) {
-      throw new Error(data?.error || 'The subscription service did not confirm the request.');
-    }
-    return data;
+    throw new Error(message);
   }
+
+  if (!data || data.success !== true) {
+    throw new Error(
+      data?.error || "The subscription service did not confirm the request."
+    );
+  }
+
+  return data;
+}
 
   function startSubscriptionPayment(plan, transactionReference) {
     return invokeSubscriptionFunction('subscription-payment', {
