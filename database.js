@@ -357,6 +357,13 @@ async function load(type) {
     return invokeSubscriptionFunction('subscription-status', {});
   }
 
+  async function redeemFounderCode(code) {
+    const { data, error } = await client().rpc('redeem_founder_code', { p_code: code });
+    if (error) throw new Error(error.message || 'Promo-code redemption failed.');
+    if (!data || data.success !== true) throw new Error(data?.error || 'The subscription service did not confirm redemption.');
+    return data;
+  }
+
   async function invokeCustomerPortal(body) {
     const { data, error } = await client().functions.invoke(
       'customer-portal',
@@ -428,6 +435,7 @@ async function load(type) {
     remove,
     startSubscriptionPayment,
     loadSubscriptionStatus,
+    redeemFounderCode,
     createQuotationShareLink,
     recordWhatsAppOpenAttempt,
     revokeQuotationShareLinks

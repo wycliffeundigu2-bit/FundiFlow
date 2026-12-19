@@ -1,22 +1,16 @@
-FUNDIFLOW WEBSITE - FIRST DEPLOY
+FUNDIFLOW QUOTATION PORTAL + FAMILY PROMO UPDATE
 
-This is a static website bundle. Keep index.html, customer-portal.html, all CSS files,
-all JavaScript files, and supabase-config.js together in the same folder.
+1. In Supabase SQL Editor, run SUPABASE-PROMO-CODE-SETUP.sql (included at the package root).
+2. Upload the contents of the site/ folder to the ROOT of your GitHub repository, replacing the matching files.
+3. Commit and push. Netlify should deploy automatically.
+4. Sign in to FundiFlow, open Subscription & billing, enter the family promo code in the input, and redeem it. Confirm the page reports Business / active.
+5. Test quotation delivery with a test customer: Send to Customer Portal should create a private portal link and show a Copy portal link action. It must not open WhatsApp.
 
-Deploy the contents of this folder to Netlify (manual deploy / Netlify Drop).
-Do not deploy only index.html.
+PROMO IMPLEMENTATION
+- The frontend calls the authenticated Supabase RPC public.redeem_founder_code(p_code).
+- KINGSLEY grants the Business tier to the signed-in user's business with a far-future end date.
+- No email/account whitelist is used; each signed-in business can redeem the code.
+- Do not expose a Supabase service_role key in frontend files.
 
-The Supabase customer-portal Edge Function and database remain hosted in Supabase;
-this website bundle does not replace or redeploy those backend services.
-
-Security:
-- supabase-config.js contains the Supabase publishable browser key, which is intended
-  for frontend use.
-- Never add a Supabase service_role key to this folder.
-- Customer portal links are private bearer links: anyone who has a link may open
-  that customer's portal. Keep links private.
-
-WhatsApp:
-- The WhatsApp share action pre-fills only the customer portal URL.
-- The user still reviews and presses Send inside WhatsApp; FundiFlow does not
-  send WhatsApp messages automatically.
+CUSTOMER PORTAL NOTE
+The website now requests a quotation portal link without launching WhatsApp. If the deployed customer-portal Edge Function still rejects publishing when a customer's phone is unverified or missing, its create_quotation_link action must be updated server-side to create a portal link using the authenticated business_id + quotation_id + customer_id only, without requiring a phone or WhatsApp confirmation. The Edge Function source was not included in the project files available for this update, so that server-side behavior must be tested after deployment.

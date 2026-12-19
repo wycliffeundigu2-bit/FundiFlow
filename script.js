@@ -182,10 +182,9 @@ function closeQuotationSendDialog() {
 
 async function openQuotationSendDialog(quotationId, trigger) {
   if (activeQuoteSendTrigger || modalRoot.innerHTML.trim()) return;
-
   const cachedQuotation = state.quotations.find(item => item.id === quotationId);
   if (!isShareableQuotation(cachedQuotation)) {
-    showToast('Only saved, itemised quotations with a customer can be shared.');
+    showToast('Only saved, itemised quotations with a customer can be published.');
     return;
   }
 
@@ -195,84 +194,105 @@ async function openQuotationSendDialog(quotationId, trigger) {
     <div class="modal-backdrop quote-send-backdrop">
       <section class="modal quote-send-modal" id="quoteSendDialog" role="dialog" aria-modal="true" aria-labelledby="quoteSendTitle">
         <header class="modal-head quote-send-head">
-          <div>
-            <span class="eyebrow">CUSTOMER DELIVERY</span>
-            <h2 id="quoteSendTitle">Send quotation to customer</h2>
-            <p>Review the saved quotation before any customer delivery.</p>
-          </div>
+          <div><span class="eyebrow">CUSTOMER PORTAL</span><h2 id="quoteSendTitle">Publish quotation</h2>
+          <p>Make this quotation available in the customer's private FundiFlow portal.</p></div>
           <button class="modal-close" type="button" data-close-modal aria-label="Close">×</button>
         </header>
         <div class="quote-send-content">
           <dl class="quote-send-details">
             <div><dt>Customer</dt><dd data-send-customer>Loading…</dd></div>
-            <div><dt>WhatsApp number</dt><dd data-send-phone>Loading…</dd></div>
-            <div><dt>Phone status</dt><dd data-send-phone-status>Checking…</dd></div>
             <div><dt>Quotation number</dt><dd data-send-number>Loading…</dd></div>
             <div><dt>Saved total</dt><dd data-send-total>Loading…</dd></div>
           </dl>
-          <p class="quote-send-note">WhatsApp opens with a prepared message. Review it and press Send in WhatsApp; FundiFlow cannot confirm delivery.</p>
-          <p class="quote-send-status" role="status" aria-live="polite">
-            <span data-send-message>Reloading the quotation and customer details…</span>
-          </p>
-          <p class="quote-send-blocker">OTP delivery and verification are not configured. Your confirmation permits message preparation only and never marks the number as verified.</p>
+          <p class="quote-send-note">No WhatsApp window or message will be opened. Publishing creates a private portal link for this quotation.</p>
+          <p class="quote-send-status" role="status" aria-live="polite"><span data-send-message>Loading saved quotation…</span></p>
         </div>
         <footer class="modal-actions quote-send-actions">
           <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
-          <button class="btn btn-primary" type="button" data-quote-send-confirm disabled>Prepare WhatsApp message</button>
+          <button class="btn btn-primary" type="button" data-quote-send-confirm disabled>Publish to Customer Portal</button>
         </footer>
       </section>
     </div>`;
 
   try {
-    if (!window.FundiFlowDB || typeof window.FundiFlowDB.load !== 'function') {
-      throw new Error('The saved quotation could not be reloaded from Supabase.');
-    }
-
     const [quotations, customers] = await Promise.all([
-      window.FundiFlowDB.load('quotations'),
-      window.FundiFlowDB.load('customers')
+      window.FundiFlowDB.load('quotations'), window.FundiFlowDB.load('customers')
     ]);
-
     if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
-
     const quotation = quotations.find(item => item.id === quotationId);
-    if (!isShareableQuotation(quotation)) {
-      throw new Error('This quotation can no longer be shared. Refresh the list and try again.');
-    }
-
+    if (!isShareableQuotation(quotation)) throw new Error('This quotation can no longer be published. Refresh and try again.');
     const customer = customers.find(item => item.id === quotation.customerId);
-    if (!customer) {
-      throw new Error('The quotation customer could not be verified for this business.');
-    }
-
+    if (!customer) throw new Error('The quotation customer could not be verified for this business.');
     modalRoot.querySelector('[data-send-customer]').textContent = customer.name || 'Customer';
-    const phone = normalizeWhatsAppPhone(customer.phone);
-    modalRoot.querySelector('[data-send-phone]').textContent =
-      phone ? `+${phone}` : customer.phone || 'No valid phone number on file';
-    const phoneVerified = isCustomerPhoneVerified(customer);
-    modalRoot.querySelector('[data-send-phone-status]').textContent =
-      phoneVerified
-        ? `Verified${customer.phoneVerifiedAt
-          ? ` on ${new Date(customer.phoneVerifiedAt).toLocaleDateString('en-KE')}`
-          : ''}`
-        : 'Unverified';
-    modalRoot.querySelector('[data-send-phone-status]').classList.toggle(
-      'is-unverified',
-      !phoneVerified
-    );
     modalRoot.querySelector('[data-send-number]').textContent = quotation.number || 'Not assigned';
     modalRoot.querySelector('[data-send-total]').textContent = money(quotation.amount);
-    modalRoot.querySelector('[data-send-message]').textContent =
-      phone
-        ? 'Details loaded. Prepare a secure, quotation-specific customer link.'
-        : 'Add a valid customer phone number before preparing a WhatsApp message.';
-    modalRoot.querySelector('[data-quote-send-confirm]').disabled = !phone;
-    activeQuoteSendContext = { quotation, customer, phone, phoneVerified };
+    modalRoot.querySelector('[data-send-message]').textContent = 'Ready to publish to the customer portal.';
+    modalRoot.querySelector('[data-quote-send-confirm]').disabled = false;
+    activeQuoteSendContext = { quotation, customer };
   } catch (error) {
     if (activeQuoteSendTrigger !== trigger || !modalRoot.querySelector('#quoteSendDialog')) return;
-    modalRoot.querySelector('[data-send-message]').textContent =
-      error.message || 'Could not verify the saved quotation.';
+    modalRoot.querySelector('[data-send-message]').textContent = error.message || 'Could not load the quotation.';
     modalRoot.querySelector('.quote-send-status').classList.add('is-error');
+  }
+}
+
+function showQuotationPortalLink(link, customer) {
+  modalRoot.innerHTML = `
+    <div class="customer-link-overlay"><section class="customer-link-modal" role="dialog" aria-modal="true" aria-labelledby="quotationPortalLinkTitle">
+      <button type="button" class="customer-link-close" data-quotation-link-close aria-label="Close">×</button>
+      <div class="customer-link-icon">🔗</div><p class="customer-link-eyebrow">CUSTOMER PORTAL</p>
+      <h2 id="quotationPortalLinkTitle">Quotation published</h2>
+      <p class="customer-link-description">The quotation is now available through a private portal link for <strong></strong>.</p>
+      <label class="customer-link-label" for="publishedQuotationLink">Private quotation link</label>
+      <div class="customer-link-field"><input id="publishedQuotationLink" type="text" readonly></div>
+      <button type="button" class="btn btn-primary customer-link-copy" data-copy-quotation-link>Copy portal link</button>
+      <p class="customer-link-feedback" role="status" aria-live="polite">The link is ready. Share it with your customer separately; FundiFlow has not sent a WhatsApp message.</p>
+      <button type="button" class="customer-link-done" data-quotation-link-close>Done</button>
+    </section></div>`;
+  const input = modalRoot.querySelector('#publishedQuotationLink');
+  const feedback = modalRoot.querySelector('.customer-link-feedback');
+  modalRoot.querySelector('.customer-link-description strong').textContent = customer.name || 'the customer';
+  input.value = link;
+  modalRoot.querySelector('[data-copy-quotation-link]').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(link); feedback.textContent = 'Portal link copied successfully.'; }
+    catch (_) { input.focus(); input.select(); feedback.textContent = 'Select and copy the link manually.'; }
+  });
+  modalRoot.querySelectorAll('[data-quotation-link-close]').forEach(el => el.addEventListener('click', () => { modalRoot.innerHTML = ''; }));
+}
+
+async function publishQuotationToPortal(quotation, customer) {
+  if (!window.FundiFlowDB || typeof window.FundiFlowDB.createQuotationShareLink !== 'function') {
+    throw new Error('Customer portal publishing is not configured in the database client.');
+  }
+  const portalUrl = new URL('customer-portal.html', window.location.href);
+  portalUrl.search = ''; portalUrl.hash = '';
+  const share = await window.FundiFlowDB.createQuotationShareLink({
+    quotationId: quotation.id, customerId: customer.id,
+    portalUrl: portalUrl.toString(), unverifiedConfirmation: false
+  });
+  if (!share || !share.portal_link) throw new Error('The customer portal did not return a private quotation link.');
+  const quotations = await window.FundiFlowDB.load('quotations');
+  updateQuotationList(quotations);
+  closeQuotationSendDialog();
+  showQuotationPortalLink(share.portal_link, customer);
+  showToast('Quotation published to the customer portal.');
+}
+
+async function handleQuotationShareConfirm() {
+  const context = activeQuoteSendContext;
+  const button = modalRoot.querySelector('[data-quote-send-confirm]');
+  if (!context || !button || button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Publishing…';
+  modalRoot.querySelector('[data-send-message]').textContent = 'Creating the private customer portal link…';
+  try {
+    await publishQuotationToPortal(context.quotation, context.customer);
+  } catch (error) {
+    const message = modalRoot.querySelector('[data-send-message]');
+    if (message) message.textContent = error.message || 'Could not publish the quotation.';
+    modalRoot.querySelector('.quote-send-status')?.classList.add('is-error');
+    button.disabled = false;
+    button.textContent = 'Try publishing again';
   }
 }
 
@@ -280,130 +300,6 @@ function updateQuotationList(quotations) {
   state.quotations = quotations;
   saveState();
   if (currentPage === 'quotations') renderPage('quotations');
-}
-
-async function prepareAndOpenQuotationShare(
-  quotation,
-  customer,
-  whatsappWindow,
-  unverifiedConfirmation
-) {
-  let linkCreated = false;
-
-  try {
-    if (!window.FundiFlowDB ||
-        typeof window.FundiFlowDB.createQuotationShareLink !== 'function' ||
-        typeof window.FundiFlowDB.recordWhatsAppOpenAttempt !== 'function') {
-      throw new Error('Secure quotation sharing is not available yet.');
-    }
-
-    const portalUrl = new URL('customer-portal.html', window.location.href);
-    portalUrl.search = '';
-    portalUrl.hash = '';
-    const share = await window.FundiFlowDB.createQuotationShareLink({
-      quotationId: quotation.id,
-      customerId: customer.id,
-      portalUrl: portalUrl.toString(),
-      unverifiedConfirmation
-    });
-    linkCreated = true;
-
-    if (!share.link_id || !share.portal_link || !share.phone_e164) {
-      throw new Error('The secure quotation link could not be prepared.');
-    }
-
-    const phoneVerified = share.phone_verified === true;
-    if (!phoneVerified && !unverifiedConfirmation) {
-      throw new Error('Confirm the unverified customer number before sharing.');
-    }
-
-    const message = [
-      `Hello ${share.customer_name || customer.name},`,
-      `${state.business.name || 'Your business'} has prepared quotation ${share.quotation_number || quotation.number || ''} for ${share.title || quotation.title || 'your project'}.`,
-      `Total: ${money(share.amount ?? quotation.amount)}.`,
-      `Review and respond securely: ${share.portal_link}`,
-      'This message is prepared for WhatsApp. Please review it and press Send; delivery is not automatic.'
-    ].join('\n\n');
-    const whatsappUrl =
-      `https://wa.me/${encodeURIComponent(share.phone_e164)}?text=${encodeURIComponent(message)}`;
-    const outcome = 'navigation_requested';
-
-    await window.FundiFlowDB.recordWhatsAppOpenAttempt({
-      linkId: share.link_id,
-      phoneE164: share.phone_e164,
-      outcome,
-      unverifiedConfirmation: !phoneVerified && unverifiedConfirmation
-    });
-
-    const quotations = await window.FundiFlowDB.load('quotations');
-    updateQuotationList(quotations);
-    if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
-    else modalRoot.innerHTML = '';
-
-    showToast(
-      phoneVerified
-        ? 'WhatsApp message prepared. Review it and press Send in WhatsApp.'
-        : 'WhatsApp message prepared for an unverified number. Review it and press Send in WhatsApp.'
-    );
-
-    if (whatsappWindow && !whatsappWindow.closed) {
-      whatsappWindow.location.replace(whatsappUrl);
-    } else {
-      window.location.assign(whatsappUrl);
-    }
-  } catch (error) {
-    if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
-    if (linkCreated) {
-      try {
-        updateQuotationList(await window.FundiFlowDB.load('quotations'));
-      } catch (refreshError) {
-        console.warn('Could not refresh quotations after preparing a share link.', refreshError);
-      }
-    }
-    console.error('Quotation sharing failed:', error);
-    showToast(error.message || 'Could not prepare the WhatsApp message.');
-    const message = modalRoot.querySelector('[data-send-message]');
-    if (message) {
-      message.textContent = error.message || 'Could not prepare the WhatsApp message.';
-      modalRoot.querySelector('.quote-send-status')?.classList.add('is-error');
-    }
-    const retryButton = modalRoot.querySelector('[data-quote-send-confirm]');
-    if (retryButton) {
-      retryButton.disabled = !activeQuoteSendContext?.phone;
-      retryButton.textContent = 'Prepare WhatsApp message';
-    }
-  }
-}
-
-async function handleQuotationShareConfirm() {
-  const context = activeQuoteSendContext;
-  const button = modalRoot.querySelector('[data-quote-send-confirm]');
-  if (!context || !button || button.disabled) return;
-
-  let unverifiedConfirmation = false;
-  if (!context.phoneVerified) {
-    unverifiedConfirmation = window.confirm(
-      `This customer's number (${context.customer.phone || 'not available'}) is UNVERIFIED. ` +
-      'Only continue if you have manually confirmed it with the customer. ' +
-      'This will not mark the number as verified. Continue?'
-    );
-    if (!unverifiedConfirmation) return;
-  }
-
-  const whatsappWindow = window.open('about:blank', '_blank');
-  if (whatsappWindow) whatsappWindow.opener = null;
-
-  button.disabled = true;
-  button.textContent = 'Preparing…';
-  modalRoot.querySelector('[data-send-message]').textContent =
-    'Creating a quotation-specific link and preparing WhatsApp…';
-
-  await prepareAndOpenQuotationShare(
-    context.quotation,
-    context.customer,
-    whatsappWindow,
-    unverifiedConfirmation
-  );
 }
 
 function renderDashboard() {
@@ -567,7 +463,7 @@ function renderList(type) {
       ? '<button class="btn btn-secondary btn-small" type="button" disabled aria-label="Payment recording unavailable until verified payment processing is configured" title="Payment recording is unavailable until verified payment processing is configured">Payments unavailable</button>'
       : '';
     const sendAction = type === 'quotations' && isShareableQuotation(item)
-      ? `<button class="btn btn-secondary btn-small" data-action="send-quotation:${escapeHTML(item.id)}">${item.status === 'Draft' ? 'Send to customer' : 'Resend to customer'}</button>`
+      ? `<button class="btn btn-secondary btn-small" data-action="send-quotation:${escapeHTML(item.id)}">${item.status === 'Draft' ? 'Send to Customer Portal' : 'Resend to Customer Portal'}</button>`
       : '';
     const revokeAction = type === 'quotations' &&
       ['Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired'].includes(item.status)
@@ -708,7 +604,7 @@ function renderSubscription() {
           <div><span class="eyebrow">FAMILY FOUNDER ACCESS</span><h2 id="founderCodeTitle">Family founder code</h2></div>
           <span class="founder-shield" aria-hidden="true">✦</span>
         </div>
-        <p>Share KINGSLEY with your family. It is intended to unlock all FundiFlow features for life on each account that redeems it.</p>
+        <p>Enter your family promo code to unlock lifetime access to FundiFlow features on this business account.</p>
         <form id="founderCodeForm" class="founder-code-form" novalidate>
           <label class="visually-hidden" for="founderCodeInput">Promo code</label>
           <input id="founderCodeInput" name="code" type="text" maxlength="80" autocomplete="off" autocapitalize="characters" placeholder="Enter promo code">
@@ -1645,7 +1541,7 @@ function openQuotationBuilder() {
 <div class="quote-builder-footer">
   <p class="quote-save-blocker" role="status">
     Save your itemised quotation securely to your FundiFlow cloud database.
-    Sending creates a quotation-specific link and opens a prepared WhatsApp message.
+    Sending publishes the quotation to the customer portal and does not open WhatsApp.
   </p>
   <div class="quote-builder-actions">
     <button class="btn btn-secondary" type="button" data-close-modal>
@@ -1690,32 +1586,16 @@ async function handleQuotationDraftSave(form, button, shareAfterSave = false) {
     return;
   }
 
-  let customer = null;
-  let unverifiedConfirmation = false;
-  let whatsappWindow = null;
-  if (shareAfterSave) {
-    customer = state.customers.find(
-      item => item.id === form.elements.customerId.value
-    );
-    if (!customer || !normalizeWhatsAppPhone(customer.phone)) {
-      showToast('Add a valid WhatsApp number to the selected customer first.');
-      return;
-    }
-
-    if (!isCustomerPhoneVerified(customer)) {
-      unverifiedConfirmation = window.confirm(
-        `This customer's number (${customer.phone}) is UNVERIFIED. ` +
-        'Only continue if you have manually confirmed it with the customer. ' +
-        'This will not mark the number as verified. Continue?'
-      );
-      if (!unverifiedConfirmation) return;
-    }
-    whatsappWindow = window.open('about:blank', '_blank');
-    if (whatsappWindow) whatsappWindow.opener = null;
+  const customer = shareAfterSave
+    ? state.customers.find(item => item.id === form.elements.customerId.value)
+    : null;
+  if (shareAfterSave && !customer) {
+    showToast('Please select a valid customer.');
+    return;
   }
 
   button.disabled = true;
-  button.textContent = shareAfterSave ? 'Sending to customer…' : 'Saving...';
+  button.textContent = shareAfterSave ? 'Publishing to portal…' : 'Saving...';
   let saved = false;
 
   try {
@@ -1752,12 +1632,7 @@ async function handleQuotationDraftSave(form, button, shareAfterSave = false) {
     document.getElementById('pageCrumb').textContent = pages.quotations;
     renderPage('quotations');
     if (shareAfterSave) {
-      await prepareAndOpenQuotationShare(
-        savedQuotation,
-        customer,
-        whatsappWindow,
-        unverifiedConfirmation
-      );
+      await publishQuotationToPortal(savedQuotation, customer);
     } else {
       showToast('Itemised quotation saved successfully.');
     }
@@ -1766,7 +1641,6 @@ async function handleQuotationDraftSave(form, button, shareAfterSave = false) {
     console.error('Quotation save error:', error);
     showToast(error.message || 'Could not save quotation.');
 
-    if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
     if (!saved) {
       button.disabled = false;
       button.textContent = shareAfterSave ? 'Send to Customer Portal' : 'Save draft';
