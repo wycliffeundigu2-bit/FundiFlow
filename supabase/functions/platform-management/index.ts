@@ -62,7 +62,7 @@ Deno.serve(async (req)=>{
           count: "exact",
           head: true
         }),
-        admin.from("businesses").select("id,business_name,phone,email,created_at").order("created_at", {
+        admin.from("businesses").select("id,business_name,phone,email,created_at,account_status").order("created_at", {
           ascending: false
         }).limit(100),
         admin.from("business_subscriptions").select("id", {
@@ -110,6 +110,43 @@ Deno.serve(async (req)=>{
         feature_payments: pendingFeatures.data || []
       });
     }
+    if (action === "suspend_business" || action === "reactivate_business") {
+      const businessId = String(body.business_id || "");
+      const reason = String(body.reason || "").trim();
+
+      if (!businessId) {
+        return json({ error: "Business ID is required." }, 400);
+      }
+
+      if (!reason || reason.length < 5) {
+        return json({ error: "Please provide a reason of at least 5 characters." }, 400);
+      }
+
+      if (reason.length > 1000) {
+        return json({ error: "Reason must not exceed 1000 characters." }, 400);
+      }
+
+      const { data: result, error } = await admin.rpc("manage_business_account", {
+        p_business_id: businessId,
+        p_action: action,
+        p_reason: reason,
+        p_admin_user_id: userData.user.id
+      });
+
+      if (error) {
+        console.error("Business account management failed:", error);
+        return json({ error: error.message || "Could not update business account." }, 400);
+      }
+
+      return json({
+        success: true,
+        message: action === "suspend_business"
+          ? "Business account suspended successfully."
+          : "Business account reactivated successfully.",
+        account: result
+      });
+    }
+
     if (action === "subscription_payment") {
       const id = String(body.id || "");
       const decision = String(body.decision || "");

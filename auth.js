@@ -184,6 +184,18 @@ async function setBusinessDetails(business) {
     throw new Error('Your business record is missing its ID.');
   }
 
+  // Prevent suspended business accounts from accessing the workspace.
+  if (business.account_status === 'suspended') {
+    window.fundiFlowBusinessId = null;
+    window.resetWorkspaceState?.();
+
+    await supabaseClient.auth.signOut();
+
+    throw new Error(
+      'Your FundiFlow business account has been suspended. Please contact FundiFlow support for assistance.'
+    );
+  }
+
   window.fundiFlowBusinessId = business.id;
   window.resetWorkspaceState?.();
   state.business.name = business.business_name || 'My business';

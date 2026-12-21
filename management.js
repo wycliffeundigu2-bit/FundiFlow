@@ -40,7 +40,17 @@ async function refresh() {
     document.getElementById('subscriptionCount').textContent = data.metrics.active_subscriptions;
     document.getElementById('pendingCount').textContent = data.metrics.pending_payments;
     document.getElementById('revenueCount').textContent = money(data.metrics.verified_revenue);
-    document.getElementById('businessAccounts').innerHTML = data.businesses.length ? `<table><thead><tr><th>Business</th><th>Phone</th><th>Email</th><th>Registered</th></tr></thead><tbody>${data.businesses.map(row => `<tr><td>${safe(row.business_name || row.id)}</td><td>${safe(row.phone || '—')}</td><td>${safe(row.email || '—')}</td><td>${safe(new Date(row.created_at).toLocaleDateString('en-KE'))}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No businesses found.</p>';
+    document.getElementById('businessAccounts').innerHTML = data.businesses.length ? `<table><thead><tr><th>Business</th><th>Phone</th><th>Email</th><th>Registered</th><th>Status</th><th>Account actions</th></tr></thead><tbody>${data.businesses.map(row => {
+      const suspended = row.account_status === 'suspended';
+      return `<tr>
+        <td>${safe(row.business_name || row.id)}</td>
+        <td>${safe(row.phone || '—')}</td>
+        <td>${safe(row.email || '—')}</td>
+        <td>${safe(new Date(row.created_at).toLocaleDateString('en-KE'))}</td>
+        <td><strong>${suspended ? 'Suspended' : 'Active'}</strong></td>
+        <td><button class="${suspended ? 'approve' : 'reject'}" data-account-action="${suspended ? 'reactivate_business' : 'suspend_business'}" data-business-id="${safe(row.id)}">${suspended ? 'Reactivate' : 'Suspend'}</button></td>
+      </tr>`;
+    }).join('')}</tbody></table>` : '<p class="empty">No businesses found.</p>';
     document.getElementById('subscriptionPayments').innerHTML = paymentTable(data.subscription_payments, 'subscription_payment');
     document.getElementById('featurePayments').innerHTML = paymentTable(data.feature_payments, 'feature_payment');
     dashboard.hidden = false; signOutButton.hidden = false;
@@ -82,6 +92,41 @@ signOutButton.addEventListener('click', async () => {
 });
 document.addEventListener('click', async event => {
   if (event.target.id === 'refreshButton') { await refresh(); return; }
+  const accountButton = event.target.closest('button[data-account-action]');
+  if (accountButton) {
+    const reason = window.prompt(
+      accountButton.dataset.accountAction === 'suspend_business'
+        ? 'Why are you suspending this business account?'
+        : 'Why are you reactivating this business account?'
+    );
+
+    if (reason === null) return;
+    if (reason.trim().length < 5) {
+      notice.textContent = 'Please provide a reason of at least 5 characters.';
+      notice.classList.add('error');
+      return;
+    }
+
+    accountButton.disabled = true;
+    const original = accountButton.textContent;
+    accountButton.textContent = 'Working…';
+
+    try {
+      const result = await call(accountButton.dataset.accountAction, {
+        business_id: accountButton.dataset.businessId,
+        reason: reason.trim()
+      });
+      notice.textContent = result.message;
+      await refresh();
+    } catch (error) {
+      notice.textContent = error.message;
+      notice.classList.add('error');
+      accountButton.disabled = false;
+      accountButton.textContent = original;
+    }
+    return;
+  }
+
   const button = event.target.closest('button[data-kind]'); if (!button) return;
   const original = button.textContent; button.disabled = true; button.textContent = 'Working…';
   try { const result = await call(button.dataset.kind, { id: button.dataset.id, decision: button.dataset.decision }); notice.textContent = result.message; await refresh(); }
