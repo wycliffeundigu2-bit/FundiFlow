@@ -57,53 +57,70 @@ Deno.serve(async (req)=>{
     const body = await req.json();
     const action = String(body.action || "dashboard");
     if (action === "dashboard") {
-      const [businesses, businessRows, subs, pendingSubs, pendingFeatures, verifiedSubs, verifiedFeatures] = await Promise.all([
-        admin.from("businesses").select("id", {
-          count: "exact",
-          head: true
-        }),
-        admin.from("businesses").select("id,business_name,phone,email,created_at,account_status").order("created_at", {
-          ascending: false
-        }).limit(100),
-        admin.from("business_subscriptions").select("id", {
-          count: "exact",
-          head: true
-        }).eq("status", "active"),
-        admin.from("subscription_payment_submissions").select("id,business_id,plan,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", {
-          ascending: false
-        }),
-        admin.from("feature_unlock_payment_submissions").select("id,business_id,feature,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", {
-          ascending: false
-        }),
-        admin.from("subscription_payment_submissions").select("amount").eq("status", "Verified"),
-        admin.from("feature_unlock_payment_submissions").select("amount").eq("status", "Verified")
-      ]);
-      const failed = [
+      const [
         businesses,
         businessRows,
+        activeBusinesses,
+        suspendedBusinesses,
         subs,
+        freeSubs,
+        starterSubs,
+        growthSubs,
+        businessPlanSubs,
         pendingSubs,
         pendingFeatures,
         verifiedSubs,
         verifiedFeatures
-      ].find((x)=>x.error);
+      ] = await Promise.all([
+        admin.from("businesses").select("id", { count: "exact", head: true }),
+        admin.from("businesses").select("id,business_name,phone,email,created_at,account_status").order("created_at", { ascending: false }).limit(100),
+        admin.from("businesses").select("id", { count: "exact", head: true }).eq("account_status", "active"),
+        admin.from("businesses").select("id", { count: "exact", head: true }).eq("account_status", "suspended"),
+        admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active"),
+        admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active").eq("plan", "Free"),
+        admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active").eq("plan", "Starter"),
+        admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active").eq("plan", "Growth"),
+        admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active").eq("plan", "Business"),
+        admin.from("subscription_payment_submissions").select("id,business_id,plan,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", { ascending: false }),
+        admin.from("feature_unlock_payment_submissions").select("id,business_id,feature,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", { ascending: false }),
+        admin.from("subscription_payment_submissions").select("amount").eq("status", "Verified"),
+        admin.from("feature_unlock_payment_submissions").select("amount").eq("status", "Verified")
+      ]);
+
+      const failed = [
+        businesses, businessRows, activeBusinesses, suspendedBusinesses,
+        subs, freeSubs, starterSubs, growthSubs, businessPlanSubs,
+        pendingSubs, pendingFeatures, verifiedSubs, verifiedFeatures
+      ].find((x) => x.error);
+
       if (failed) {
         console.error("Management dashboard query failed:", failed.error);
-        return json({
-          error: "Could not load management data."
-        }, 500);
+        return json({ error: "Could not load management data." }, 500);
       }
-      const revenue = [
-        ...verifiedSubs.data || [],
-        ...verifiedFeatures.data || []
-      ].reduce((sum, row)=>sum + Number(row.amount || 0), 0);
+
+      const subscriptionRevenue = (verifiedSubs.data || [])
+        .reduce((sum, row) => sum + Number(row.amount || 0), 0);
+
+      const featureRevenue = (verifiedFeatures.data || [])
+        .reduce((sum, row) => sum + Number(row.amount || 0), 0);
+
       return json({
         success: true,
         metrics: {
           businesses: businesses.count || 0,
+          active_businesses: activeBusinesses.count || 0,
+          suspended_businesses: suspendedBusinesses.count || 0,
           active_subscriptions: subs.count || 0,
           pending_payments: (pendingSubs.data || []).length + (pendingFeatures.data || []).length,
-          verified_revenue: revenue
+          verified_revenue: subscriptionRevenue + featureRevenue,
+          subscription_revenue: subscriptionRevenue,
+          feature_revenue: featureRevenue,
+          subscription_plans: {
+            Free: freeSubs.count || 0,
+            Starter: starterSubs.count || 0,
+            Growth: growthSubs.count || 0,
+            Business: businessPlanSubs.count || 0
+          }
         },
         businesses: businessRows.data || [],
         subscription_payments: pendingSubs.data || [],

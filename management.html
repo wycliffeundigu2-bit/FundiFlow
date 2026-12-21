@@ -1,10 +1,142 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080d18"><title>FundiFlow Management</title><link rel="stylesheet" href="management.css"></head>
-<body><main class="wrap"><header class="top"><a href="index.html">← FundiFlow workspace</a><div><span class="eyebrow">FOUNDER CONSOLE</span><h1>FundiFlow Management</h1><p>Private platform administration and payment verification.</p></div><div class="head-actions"><button id="refreshButton">Refresh</button><button id="signOutButton" hidden>Sign out</button></div></header>
-<div id="notice" class="notice">Loading secure sign-in…</div>
-<section id="signInPanel" class="panel signin" hidden><h2>Founder Admin Sign In</h2><p>Use the email and password for your authorised FundiFlow account.</p><form id="signInForm"><label for="adminEmail">Email address</label><input id="adminEmail" type="email" autocomplete="username" placeholder="Founder Admin email" required><label for="adminPassword">Password</label><input id="adminPassword" type="password" autocomplete="current-password" placeholder="Your account password" required><button type="submit">Sign in securely</button></form><p class="hint">Access is restricted to accounts registered in FundiFlow's platform administrator list.</p></section>
-<section id="dashboard" hidden><div class="metrics"><article><span>Businesses</span><strong id="businessCount">—</strong></article><article><span>Active subscriptions</span><strong id="subscriptionCount">—</strong></article><article><span>Pending payments</span><strong id="pendingCount">—</strong></article><article><span>Verified revenue</span><strong id="revenueCount">—</strong></article></div>
-<section class="panel"><h2>Business accounts</h2><p>Latest 100 registered businesses.</p><div id="businessAccounts" class="table-wrap"></div></section>
-<section class="panel"><h2>Subscription payments</h2><p>Verify each receipt against the FundiFlow Pochi wallet before approving.</p><div id="subscriptionPayments" class="table-wrap"></div></section>
-<section class="panel"><h2>KES 50 feature unlock payments</h2><p>Approval unlocks the requested Free-tier feature until the end of the current month.</p><div id="featurePayments" class="table-wrap"></div></section></section>
-</main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-config.js"></script><script src="management.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b16">
+  <title>FundiFlow | Founder Command Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="management.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+
+  <main class="wrap">
+    <header class="top">
+      <a class="back-link" href="index.html">← FundiFlow workspace</a>
+      <div class="brand-block">
+        <span class="eyebrow"><span class="live-dot"></span> FOUNDER COMMAND CENTRE</span>
+        <h1>FundiFlow <span>Management</span></h1>
+        <p>Platform intelligence, business oversight and financial operations.</p>
+      </div>
+      <div class="head-actions">
+        <button id="refreshButton" class="secondary-button">↻ Refresh</button>
+        <button id="signOutButton" class="secondary-button" hidden>Sign out</button>
+      </div>
+    </header>
+
+    <div id="notice" class="notice">Establishing secure connection…</div>
+
+    <section id="signInPanel" class="panel signin" hidden>
+      <div class="section-kicker">RESTRICTED ACCESS</div>
+      <h2>Founder authentication</h2>
+      <p>Sign in using your authorised FundiFlow Founder Admin account.</p>
+      <form id="signInForm">
+        <label for="adminEmail">Email address</label>
+        <input id="adminEmail" type="email" autocomplete="username" placeholder="Founder Admin email" required>
+        <label for="adminPassword">Password</label>
+        <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Your account password" required>
+        <button type="submit" class="primary-button">Authenticate securely →</button>
+      </form>
+      <p class="hint">Access is restricted to registered platform administrators.</p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="overview-heading">
+        <div><span class="section-kicker">LIVE PLATFORM OVERVIEW</span><h2>Command overview</h2></div>
+        <span class="system-status"><span class="live-dot"></span> SYSTEM ONLINE</span>
+      </div>
+
+      <div class="metrics">
+        <article class="metric-card metric-blue">
+          <div class="metric-top"><span>Total businesses</span><span class="metric-icon">◈</span></div>
+          <strong id="businessCount">—</strong>
+          <small>Registered on FundiFlow</small>
+        </article>
+        <article class="metric-card metric-violet">
+          <div class="metric-top"><span>Active subscriptions</span><span class="metric-icon">✧</span></div>
+          <strong id="subscriptionCount">—</strong>
+          <small>Currently active plans</small>
+        </article>
+        <article class="metric-card metric-amber">
+          <div class="metric-top"><span>Pending payments</span><span class="metric-icon">◷</span></div>
+          <strong id="pendingCount">—</strong>
+          <small>Awaiting verification</small>
+        </article>
+        <article class="metric-card metric-green">
+          <div class="metric-top"><span>Verified revenue</span><span class="metric-icon">KES</span></div>
+          <strong id="revenueCount">—</strong>
+          <small>Confirmed platform receipts</small>
+        </article>
+      </div>
+
+      <div class="analytics-grid">
+        <section class="panel chart-panel">
+          <div class="panel-heading"><div><span class="section-kicker">PLAN INTELLIGENCE</span><h2>Subscription distribution</h2></div><span class="chart-tag">LIVE DATA</span></div>
+          <div class="chart-placeholder" id="subscriptionChart"><div class="chart-empty">Subscription analytics will appear here.</div></div>
+        </section>
+        <section class="panel chart-panel">
+          <div class="panel-heading"><div><span class="section-kicker">ACCOUNT MONITOR</span><h2>Business account health</h2></div><span class="chart-tag">LIVE DATA</span></div>
+          <div class="chart-placeholder" id="accountChart"><div class="chart-empty">Account analytics will appear here.</div></div>
+        </section>
+      </div>
+
+      <section class="panel revenue-panel">
+        <div class="panel-heading"><div><span class="section-kicker">FINANCIAL INTELLIGENCE</span><h2>Revenue composition</h2></div><span class="chart-tag">VERIFIED ONLY</span></div>
+        <div class="revenue-layout">
+          <div id="revenueChart" class="revenue-chart"><div class="chart-empty">Revenue analytics will appear here.</div></div>
+          <div class="revenue-legend">
+            <div><span class="legend-dot subscription-dot"></span><span>Subscription revenue</span><strong id="subscriptionRevenue">KES —</strong></div>
+            <div><span class="legend-dot feature-dot"></span><span>Feature unlock revenue</span><strong id="featureRevenue">KES —</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <div><span class="section-kicker">PLATFORM DIRECTORY</span><h2>Business accounts</h2><p>Latest 100 registered businesses.</p></div>
+          <span class="chart-tag">ACCOUNT CONTROL</span>
+        </div>
+        <div id="businessAccounts" class="table-wrap"></div>
+      </section>
+
+      <div class="payment-grid">
+        <section class="panel">
+          <div class="panel-heading"><div><span class="section-kicker">BILLING OPERATIONS</span><h2>Subscription payments</h2><p>Verify receipts against the FundiFlow Pochi wallet.</p></div></div>
+          <div id="subscriptionPayments" class="table-wrap"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><div><span class="section-kicker">FEATURE OPERATIONS</span><h2>KES 50 unlock requests</h2><p>Approve verified feature allowance payments.</p></div></div>
+          <div id="featurePayments" class="table-wrap"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="managementModal" class="modal-backdrop" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button type="button" id="modalClose" class="modal-close" aria-label="Close dialog">×</button>
+      <span class="section-kicker">FOUNDER ACTION</span>
+      <h2 id="modalTitle">Confirm action</h2>
+      <p id="modalDescription"></p>
+      <label id="modalReasonLabel" for="modalReason">Reason</label>
+      <textarea id="modalReason" rows="4" maxlength="1000" placeholder="Enter a reason for this action…"></textarea>
+      <div id="modalError" class="modal-error" hidden></div>
+      <div class="modal-actions">
+        <button type="button" id="modalCancel" class="secondary-button">Cancel</button>
+        <button type="button" id="modalConfirm" class="primary-button">Confirm action</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="management.js"></script>
+</body>
+</html>
