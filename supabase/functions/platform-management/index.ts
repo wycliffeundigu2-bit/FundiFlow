@@ -70,10 +70,11 @@ Deno.serve(async (req)=>{
         pendingSubs,
         pendingFeatures,
         verifiedSubs,
-        verifiedFeatures
+        verifiedFeatures,
+        auditRows
       ] = await Promise.all([
         admin.from("businesses").select("id", { count: "exact", head: true }),
-        admin.from("businesses").select("id,business_name,phone,email,created_at,account_status").order("created_at", { ascending: false }).limit(100),
+        admin.from("businesses").select("id,business_name,phone,email,created_at,account_status,business_subscriptions(plan,status,is_lifetime,current_period_end)").order("created_at", { ascending: false }).limit(100),
         admin.from("businesses").select("id", { count: "exact", head: true }).eq("account_status", "active"),
         admin.from("businesses").select("id", { count: "exact", head: true }).eq("account_status", "suspended"),
         admin.from("business_subscriptions").select("id", { count: "exact", head: true }).eq("status", "active"),
@@ -84,18 +85,27 @@ Deno.serve(async (req)=>{
         admin.from("subscription_payment_submissions").select("id,business_id,plan,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", { ascending: false }),
         admin.from("feature_unlock_payment_submissions").select("id,business_id,feature,amount,transaction_reference,status,created_at,businesses(business_name)").eq("status", "Pending").order("created_at", { ascending: false }),
         admin.from("subscription_payment_submissions").select("amount").eq("status", "Verified"),
-        admin.from("feature_unlock_payment_submissions").select("amount").eq("status", "Verified")
+        admin.from("feature_unlock_payment_submissions").select("amount").eq("status", "Verified"),
+        admin.from("platform_admin_audit_log").select("id,admin_user_id,business_id,action,reason,details,created_at").order("created_at", { ascending: false }).limit(30)
       ]);
 
       const failed = [
         businesses, businessRows, activeBusinesses, suspendedBusinesses,
         subs, freeSubs, starterSubs, growthSubs, businessPlanSubs,
-        pendingSubs, pendingFeatures, verifiedSubs, verifiedFeatures
+        pendingSubs, pendingFeatures, verifiedSubs, verifiedFeatures, auditRows
       ].find((x) => x.error);
 
       if (failed) {
         console.error("Management dashboard query failed:", failed.error);
         return json({ error: "Could not load management data." }, 500);
+      }
+
+      const [invoiceSummaryResult] = await Promise.all([
+        admin.rpc("get_platform_invoice_summary", { p_admin_user_id: userData.user.id })
+      ]);
+      if (invoiceSummaryResult.error) {
+        console.error("Invoice summary query failed:", invoiceSummaryResult.error);
+        return json({ error: "Could not load invoice financial reporting." }, 500);
       }
 
       const subscriptionRevenue = (verifiedSubs.data || [])
@@ -124,7 +134,9 @@ Deno.serve(async (req)=>{
         },
         businesses: businessRows.data || [],
         subscription_payments: pendingSubs.data || [],
-        feature_payments: pendingFeatures.data || []
+        feature_payments: pendingFeatures.data || [],
+        invoice_summary: invoiceSummaryResult.data || {},
+        audit_log: auditRows.data || []
       });
     }
     if (action === "suspend_business" || action === "reactivate_business") {
@@ -161,6 +173,37 @@ Deno.serve(async (req)=>{
           ? "Business account suspended successfully."
           : "Business account reactivated successfully.",
         account: result
+      });
+    }
+
+    if (action === "set_business_plan") {
+      const businessId = String(body.business_id || "");
+      const plan = String(body.plan || "");
+      const reason = String(body.reason || "").trim();
+
+      if (!businessId) return json({ error: "Business ID is required." }, 400);
+      if (!["Free", "Starter", "Growth", "Business"].includes(plan)) {
+        return json({ error: "Choose a valid FundiFlow plan." }, 400);
+      }
+      if (reason.length < 5 || reason.length > 1000) {
+        return json({ error: "Provide a reason between 5 and 1000 characters." }, 400);
+      }
+
+      const { data: result, error } = await admin.rpc("admin_set_business_plan", {
+        p_business_id: businessId,
+        p_plan: plan,
+        p_reason: reason,
+        p_admin_user_id: userData.user.id
+      });
+      if (error) {
+        console.error("Manual subscription plan change failed:", error);
+        return json({ error: error.message || "Could not change the subscription plan." }, 400);
+      }
+
+      return json({
+        success: true,
+        message: `${result.business_name}: ${result.old_plan} → ${result.new_plan}. The change has been recorded in the audit log.`,
+        subscription: result
       });
     }
 
