@@ -61,3 +61,19 @@ IMPORTANT
 - Unverified payments are excluded from revenue and invoice paid totals.
 - Existing customers whose businesses have no phone value must add their M-Pesa number in Settings before
   their customer portal displays the Pay button.
+
+FREE PLAN AND FEATURE UNLOCK UPDATE
+1. Deploy the updated supabase/functions/subscription-status/index.ts Edge Function.
+   It now reports the ten-month introductory Free period based on businesses.created_at.
+2. Create and deploy a new Edge Function named feature-unlock-payment using
+   supabase/functions/feature-unlock-payment/index.ts. Keep JWT verification enabled
+   and retain SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY.
+3. Redeploy supabase/functions/platform-management/index.ts so approved KES 50
+   feature unlocks are described as 30 additional entries expiring at month-end.
+4. The read-only quota inspection is at supabase/diagnostics/free-plan-entitlements.sql.
+   Run it in Supabase SQL Editor and inspect the existing quota triggers/functions before
+   changing database enforcement. The live database definitions are not stored in this
+   repository, so do not replace quota triggers blindly.
+5. Cloudflare Pages can deploy the website JavaScript from GitHub, but it does not
+   automatically deploy Supabase Edge Functions unless a separate deployment workflow
+   has been configured.
