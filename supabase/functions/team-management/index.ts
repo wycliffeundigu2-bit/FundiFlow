@@ -230,9 +230,14 @@ Deno.serve(async (req: Request) => {
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ error: "This email already belongs to a team member or has a pending invitation." }, 409);
 
+      // Always send staff invitation links back to the live FundiFlow website.
+      // The redirect URL must also be present in Supabase Auth's allowed redirect URLs.
       const { data: invite, error: sendError } = await admin.auth.admin.generateLink({
         type: "invite",
-        email
+        email,
+        options: {
+          redirectTo: "https://fundiflow.pages.dev/"
+        }
       });
       if (sendError || !invite?.user || !invite?.properties?.action_link) {
         console.error("Team invitation link generation failed:", sendError);
