@@ -780,7 +780,7 @@ function renderSubscription() {
             <tbody id="billingHistoryBody"><tr><td colspan="6">Loading billing history…</td></tr></tbody>
           </table>
         </div>
-        <p class="subscription-help">Only verified subscription transactions and genuine receipt links may appear here. Customer project payments are separate and are not shown as subscription billing.</p>
+        <p class="subscription-help">Submitted M-Pesa codes are shown as pending references until verified or rejected. Completed transactions appear only after verification with a genuine receipt reference. Customer project payments are separate and never appear in subscription billing.</p>
       </section>
 
       <p class="subscription-footer-note">Customer portal access remains free and separate from fundi subscriptions. Subscription payments go to FundiFlow’s Pochi la Biashara wallet.</p>
