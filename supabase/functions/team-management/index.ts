@@ -308,6 +308,40 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, member: saved, invite_link: invite.properties.action_link, message: "Secure invitation link created. Send it to the member through WhatsApp." });
     }
 
+    if (action === "reinvite") {
+      if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can re-invite staff." }, 403);
+      const memberId = String(body.member_id || "");
+      if (!memberId) return json({ error: "Choose a team member to re-invite." }, 400);
+
+      const { data: target, error: targetError } = await admin.from("business_members")
+        .select("id,user_id,email,full_name,phone,role,status")
+        .eq("id", memberId).eq("business_id", businessId).neq("status", "removed").maybeSingle();
+      if (targetError) throw targetError;
+      if (!target) return json({ error: "This team member could not be found. Refresh the team list and try again." }, 404);
+      const phone = normalizeWhatsAppPhone(target.phone);
+      if (!phone) return json({ error: "Add a valid WhatsApp number to this team member before re-inviting them." }, 400);
+
+      // Re-issue a one-time passwordless sign-in link for the existing Auth user.
+      // The member row and role are preserved; activation accepts both invited and active memberships.
+      const redirectTo = "https://fundiflow.pages.dev/team/?flow=invite";
+      const { data: accessLink, error: linkError } = await admin.auth.admin.generateLink({
+        type: "magiclink",
+        email: target.email,
+        options: { redirectTo }
+      });
+      if (linkError || !accessLink?.user || !accessLink?.properties?.action_link) {
+        console.error("Team re-invitation link generation failed:", linkError);
+        return json({ error: "FundiFlow could not generate a fresh sign-in link. Check the member's email and try again." }, 400);
+      }
+
+      return json({
+        success: true,
+        member: target,
+        invite_link: accessLink.properties.action_link,
+        message: "A fresh passwordless team access link is ready. Send it through WhatsApp."
+      });
+    }
+
     if (action === "update_member") {
       if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can change roles." }, 403);
       const memberId = String(body.member_id || "");
