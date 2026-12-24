@@ -1028,7 +1028,7 @@ async function handleTeamForm(form) {
       if (!phone) throw new Error('Enter a valid WhatsApp number, e.g. +254 7XX XXX XXX.');
       whatsappTab = window.open('about:blank', '_blank');
       const result = await teamRequest('invite', { ...values, phone });
-      const inviteMessage = `Hello ${values.full_name || 'there'}, you have been invited to join ${state.business.name || 'our'} team on FundiFlow as a ${values.role}. Please accept the secure invitation sent to ${values.email}, then sign in at ${new URL('index.html', window.location.href).toString()}. We look forward to working with you.`;
+      const inviteMessage = `Hello ${values.full_name || 'there'}, you have been invited to join ${state.business.name || 'our'} team on FundiFlow as a ${values.role}. Use this secure invitation link to accept and activate your team access: ${result.invite_link}. This link is personal and should not be forwarded. We look forward to working with you.`;
       openPreparedWhatsApp(whatsappTab, phone, inviteMessage);
       showToast(result.message || 'Invitation created. WhatsApp message prepared.');
     } else if (form.id === 'teamAssignForm') {
