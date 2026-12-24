@@ -197,6 +197,8 @@ async function setBusinessDetails(business) {
   }
 
   window.fundiFlowBusinessId = business.id;
+  window.fundiFlowRole = business.member_role || 'owner';
+  window.fundiFlowCanManageTeam = ['owner', 'admin'].includes(window.fundiFlowRole);
   window.resetWorkspaceState?.();
   state.business.name = business.business_name || 'My business';
   state.business.phone = business.phone || '';
@@ -210,7 +212,7 @@ async function setBusinessDetails(business) {
   await window.loadCloudCustomers();
 }
 
-async function ensureBusiness(user) {
+async function ensureBusiness(user, allowCreate = false) {
   const { data: existingBusiness, error: lookupError } =
     await supabaseClient
       .from('businesses')
@@ -221,6 +223,7 @@ async function ensureBusiness(user) {
   if (lookupError) throw lookupError;
 
   if (existingBusiness) {
+    existingBusiness.member_role = 'owner';
     if (
       existingBusiness.business_name === 'My business' &&
       user.user_metadata?.business_name
@@ -244,6 +247,25 @@ async function ensureBusiness(user) {
     return existingBusiness;
   }
 
+  // Staff accounts must resolve through an accepted team invitation; never create
+  // a separate empty business for a staff member signing into an existing workspace.
+  if (!allowCreate) {
+    const { data: invitationResult, error: invitationError } = await supabaseClient.functions.invoke(
+      'team-management', { body: { action: 'activate_invitation' } }
+    );
+    if (invitationError) {
+      let message = invitationError.message || 'Could not verify your team invitation.';
+      if (invitationError.context instanceof Response) {
+        try { message = (await invitationError.context.clone().json()).error || message; } catch (_) {}
+      }
+      throw new Error(message);
+    }
+    if (!invitationResult?.success || !invitationResult.business) {
+      throw new Error(invitationResult?.error || 'This account is not linked to a FundiFlow business. Please contact the business owner.');
+    }
+    return { ...invitationResult.business, member_role: invitationResult.member?.role || 'technician' };
+  }
+
   const businessName =
     user.user_metadata?.business_name || 'My business';
   const businessPhone = user.user_metadata?.business_phone || null;
@@ -262,6 +284,7 @@ async function ensureBusiness(user) {
 
   if (insertError) throw insertError;
 
+  newBusiness.member_role = 'owner';
   return newBusiness;
 }
 
@@ -300,7 +323,7 @@ authForm.addEventListener('submit', async (event) => {
       if (error) throw error;
 
       if (data.session) {
-        const business = await ensureBusiness(data.user);
+        const business = await ensureBusiness(data.user, true);
         await setBusinessDetails(business);
         setAuthenticated(true);
         showAuthMessage('');
@@ -318,7 +341,7 @@ authForm.addEventListener('submit', async (event) => {
 
       if (error) throw error;
 
-      const business = await ensureBusiness(data.user);
+      const business = await ensureBusiness(data.user, false);
       await setBusinessDetails(business);
       setAuthenticated(true);
       showAuthMessage('');
@@ -345,7 +368,7 @@ async function checkExistingSession() {
     }
 
     if (data.session) {
-      const business = await ensureBusiness(data.session.user);
+      const business = await ensureBusiness(data.session.user, false);
       await setBusinessDetails(business);
       setAuthenticated(true);
     } else {
