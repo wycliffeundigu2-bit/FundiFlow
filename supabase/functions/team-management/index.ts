@@ -88,6 +88,28 @@ Deno.serve(async (req: Request) => {
     const isOwner = business.owner_id === user.id;
     const isAdmin = member?.role === "admin";
     const isManager = member?.role === "manager";
+
+    if (action === "add_comment") {
+      if (!isOwner && !isAdmin && !isManager && member?.role !== "technician") {
+        return json({ error: "You do not have permission to post project updates." }, 403);
+      }
+      const projectId = String(body.project_id || "");
+      const message = String(body.message || "").trim();
+      if (!message || message.length > 3000) return json({ error: "Write a message between 1 and 3000 characters." }, 400);
+      const { data: project } = await admin.from("projects").select("id").eq("id", projectId).eq("business_id", businessId).maybeSingle();
+      if (!project) return json({ error: "Project not found." }, 404);
+      if (member?.role === "technician") {
+        const { data: assignment } = await admin.from("project_assignments").select("id")
+          .eq("business_id", businessId).eq("project_id", projectId).eq("member_id", member.id).maybeSingle();
+        if (!assignment) return json({ error: "You can only post updates to projects assigned to you." }, 403);
+      }
+      const { data: comment, error } = await admin.from("project_comments").insert({
+        business_id: businessId, project_id: projectId, author_user_id: user.id, message
+      }).select("id,project_id,author_user_id,message,created_at").single();
+      if (error) throw error;
+      return json({ success: true, comment });
+    }
+
     if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
 
     const { data: subscription, error: subscriptionError } = await admin
@@ -164,6 +186,9 @@ Deno.serve(async (req: Request) => {
       const memberId = String(body.member_id || "");
       const role = String(body.role || "");
       if (!memberId || !["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid member and role." }, 400);
+      const { data: target } = await admin.from("business_members").select("user_id")
+        .eq("id", memberId).eq("business_id", businessId).maybeSingle();
+      if (target?.user_id === user.id) return json({ error: "You cannot change your own team role." }, 403);
       const { data: updated, error } = await admin.from("business_members")
         .update({ role, updated_at: new Date().toISOString() })
         .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
@@ -177,6 +202,9 @@ Deno.serve(async (req: Request) => {
       if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can remove staff." }, 403);
       const memberId = String(body.member_id || "");
       if (!memberId) return json({ error: "Team member is required." }, 400);
+      const { data: target } = await admin.from("business_members").select("user_id")
+        .eq("id", memberId).eq("business_id", businessId).maybeSingle();
+      if (target?.user_id === user.id) return json({ error: "You cannot remove your own team access." }, 403);
       const { data: removed, error } = await admin.from("business_members")
         .update({ status: "removed", updated_at: new Date().toISOString() })
         .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
