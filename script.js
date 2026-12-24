@@ -28,7 +28,7 @@ const toast = document.getElementById('toast');
 const currencyOptions = ['KES', 'USD', 'UGX', 'TZS'];
 const pages = {
   dashboard: 'Overview', customers: 'Customers', quotations: 'Quotations', invoices: 'Invoices',
-  projects: 'Projects', portfolio: 'My Portfolio', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings', dangerzone: 'Danger Zone'
+  projects: 'Projects', team: 'Team', portfolio: 'My Portfolio', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings', dangerzone: 'Danger Zone'
 };
 
 function saveState() {
@@ -81,6 +81,8 @@ function showToast(message) {
 let currentPage = 'dashboard';
 let portfolioProjectPrefill = '';
 let portfolioItems = [];
+let teamWorkspace = { members: [], assignments: [], projects: [], comments: [], plan: '' };
+let teamWorkspaceError = '';
 
 function setPage(page) {
   if (!pages[page]) return;
@@ -863,10 +865,148 @@ function renderDangerZone() {
     </div>`;
 }
 
+
+function teamEsc(value) { return escapeHTML(value); }
+
+async function teamRequest(action, extra = {}) {
+  const { data, error } = await window.supabaseClient.functions.invoke('team-management', {
+    body: { action, business_id: window.fundiFlowBusinessId, ...extra }
+  });
+  if (error) {
+    let message = error.message || 'Team service failed.';
+    if (error.context instanceof Response) {
+      try { message = (await error.context.clone().json()).error || message; } catch (_) {}
+    }
+    throw new Error(message);
+  }
+  if (!data?.success) throw new Error(data?.error || 'Team request failed.');
+  return data;
+}
+
+function renderTeamPage() {
+  if (!window.fundiFlowCanManageTeam) {
+    return `${heading('Team workspace', 'Team administration is available to the business owner and team admins.')}
+      <section class="content-card"><p class="subtle">Your current role does not have permission to manage team members.</p></section>`;
+  }
+
+  const activeMembers = teamWorkspace.members.filter(member => member.status === 'active');
+  const memberRows = teamWorkspace.members.length ? teamWorkspace.members.map(member => `
+    <tr>
+      <td><strong>${teamEsc(member.full_name || member.email)}</strong><br><small>${teamEsc(member.email)}</small></td>
+      <td><span class="team-status ${teamEsc(member.status)}">${teamEsc(member.status)}</span></td>
+      <td>
+        <form class="team-role-form" data-team-role-form data-member-id="${teamEsc(member.id)}">
+          <select name="role" aria-label="Role for ${teamEsc(member.email)}">
+            ${['admin','manager','technician','viewer'].map(role => `<option value="${role}" ${member.role === role ? 'selected' : ''}>${role[0].toUpperCase()+role.slice(1)}</option>`).join('')}
+          </select>
+          <button class="btn btn-secondary btn-small" type="submit">Save</button>
+        </form>
+      </td>
+      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}</td>
+    </tr>`).join('') : '<tr><td colspan="4" class="empty-row">No team members yet. Invite your first staff member above.</td></tr>';
+
+  const projectOptions = teamWorkspace.projects.map(project => `<option value="${teamEsc(project.id)}">${teamEsc(project.project_name)}</option>`).join('');
+  const memberOptions = activeMembers.map(member => `<option value="${teamEsc(member.id)}">${teamEsc(member.full_name || member.email)}</option>`).join('');
+  const assignmentRows = teamWorkspace.assignments.map(item => {
+    const project = teamWorkspace.projects.find(row => row.id === item.project_id);
+    const member = teamWorkspace.members.find(row => row.id === item.member_id);
+    return `<tr><td>${teamEsc(project?.project_name || 'Project')}</td><td>${teamEsc(member?.full_name || member?.email || 'Team member')}</td><td>${teamEsc(item.notes || '—')}</td></tr>`;
+  }).join('') || '<tr><td colspan="3" class="empty-row">No project assignments yet.</td></tr>';
+  const commentRows = teamWorkspace.comments.map(comment => {
+    const project = teamWorkspace.projects.find(row => row.id === comment.project_id);
+    return `<article class="team-comment"><div><strong>${teamEsc(project?.project_name || 'Project update')}</strong><small>${teamEsc(new Date(comment.created_at).toLocaleString('en-KE'))}</small></div><p>${teamEsc(comment.message)}</p></article>`;
+  }).join('') || '<p class="empty-row">Team updates will appear here when staff start collaborating.</p>';
+
+  return `
+    ${heading('Team management', 'Invite staff, control workspace access and coordinate project work.', '<span class="team-plan-label">Growth &amp; Business</span>')}
+    <div class="stats-grid">
+      ${statCard('Team members', activeMembers.length, 'Active staff accounts', '♧')}
+      ${statCard('Pending invitations', teamWorkspace.members.filter(member => member.status === 'invited').length, 'Awaiting email acceptance', '✉')}
+      ${statCard('Project assignments', teamWorkspace.assignments.length, 'Allocated team tasks', '▣')}
+    </div>
+    <section class="content-card team-section">
+      <div class="panel-header"><div><h2>Invite a team member</h2><p>They will receive an email invitation to join this business workspace.</p></div></div>
+      <form id="teamInviteForm" class="team-form-grid">
+        <label>Full name<input name="full_name" maxlength="100" placeholder="Staff member's name"></label>
+        <label>Email address<input name="email" type="email" required placeholder="name@example.com"></label>
+        <label>Workspace role<select name="role"><option value="technician">Technician</option><option value="manager">Manager</option><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+        <button class="btn btn-primary" type="submit">Send invitation</button>
+      </form>
+      <p class="team-help">Admins can manage team access. Managers can coordinate projects and operational records. Technicians can view project work and post updates. Viewers have read-only access.</p>
+    </section>
+    <section class="content-card team-section">
+      <div class="panel-header"><div><h2>Team access</h2><p>Change roles as responsibilities evolve. Removed staff lose access without deleting their personal login account.</p></div></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Staff member</th><th>Status</th><th>Role</th><th>Added</th></tr></thead><tbody>${memberRows}</tbody></table></div>
+    </section>
+    <section class="content-card team-section">
+      <div class="panel-header"><div><h2>Project assignments</h2><p>Allocate a project to an active team member.</p></div></div>
+      <form id="teamAssignForm" class="team-form-grid">
+        <label>Project<select name="project_id" required><option value="">Choose project</option>${projectOptions}</select></label>
+        <label>Team member<select name="member_id" required><option value="">Choose staff member</option>${memberOptions}</select></label>
+        <label>Assignment notes<input name="notes" maxlength="1000" placeholder="Task or responsibility"></label>
+        <button class="btn btn-primary" type="submit" ${!projectOptions || !memberOptions ? 'disabled' : ''}>Assign project</button>
+      </form>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Project</th><th>Assigned to</th><th>Notes</th></tr></thead><tbody>${assignmentRows}</tbody></table></div>
+    </section>
+    <section class="content-card team-section">
+      <div class="panel-header"><div><h2>Team collaboration</h2><p>Share progress notes against a project.</p></div></div>
+      <form id="teamCommentForm" class="team-comment-form">
+        <label>Project<select name="project_id" required><option value="">Choose project</option>${projectOptions}</select></label>
+        <label>Update<textarea name="message" rows="3" maxlength="3000" required placeholder="Share progress, blockers or next steps…"></textarea></label>
+        <button class="btn btn-primary" type="submit" ${!projectOptions ? 'disabled' : ''}>Post update</button>
+      </form>
+      <div class="team-comment-list">${commentRows}</div>
+    </section>`;
+}
+
+async function loadTeamPage() {
+  if (!window.fundiFlowCanManageTeam) {
+    content.innerHTML = renderTeamPage();
+    return;
+  }
+  content.innerHTML = `${heading('Team management', 'Loading your team workspace…')}<section class="content-card"><p class="subtle">Connecting securely…</p></section>`;
+  try {
+    teamWorkspace = await teamRequest('dashboard');
+    teamWorkspaceError = '';
+    if (currentPage === 'team') content.innerHTML = renderTeamPage();
+  } catch (error) {
+    teamWorkspaceError = error.message || 'Could not load team workspace.';
+    if (currentPage === 'team') {
+      content.innerHTML = `${heading('Team management', 'Manage your Growth and Business team.')}<section class="content-card"><p class="team-error">${teamEsc(teamWorkspaceError)}</p><button class="btn btn-secondary" data-action="team-retry">Try again</button><button class="btn btn-primary" data-action="go-subscription">View plans</button></section>`;
+    }
+  }
+}
+
+async function handleTeamForm(form) {
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  const values = Object.fromEntries(new FormData(form).entries());
+  try {
+    if (form.id === 'teamInviteForm') {
+      const result = await teamRequest('invite', values);
+      showToast(result.message || 'Invitation sent.');
+    } else if (form.id === 'teamAssignForm') {
+      await teamRequest('assign_project', values);
+      showToast('Project assigned to the team member.');
+    } else if (form.id === 'teamCommentForm') {
+      await teamRequest('add_comment', values);
+      showToast('Team update posted.');
+    } else if (form.matches('[data-team-role-form]')) {
+      await teamRequest('update_member', { member_id: form.dataset.memberId, role: values.role });
+      showToast('Team member role updated.');
+    }
+    await loadTeamPage();
+  } catch (error) {
+    showToast(error.message || 'Could not update the team.');
+    button.disabled = false;
+  }
+}
+
 function renderPage(page) {
   if (!content) return;
   content.innerHTML = page === 'dashboard' ? renderDashboard()
     : configs[page] ? renderList(page)
+    : page === 'team' ? renderTeamPage()
     : page === 'portfolio' ? renderPortfolio()
     : page === 'reports' ? renderReports()
     : page === 'subscription' ? renderSubscription()
@@ -874,6 +1014,7 @@ function renderPage(page) {
     : page === 'dangerzone' ? renderDangerZone()
     : renderDashboard();
   if (page === 'subscription') refreshSubscriptionPage();
+  if (page === 'team') loadTeamPage();
   if (page === 'portfolio') loadPortfolio();
 }
 
@@ -2451,4 +2592,20 @@ content.addEventListener('submit', async event => {
       button.disabled = false;
     }
   }
+});
+
+
+content.addEventListener('submit', async event => {
+  const form = event.target;
+  if (['teamInviteForm','teamAssignForm','teamCommentForm'].includes(form.id) || form.matches('[data-team-role-form]')) {
+    event.preventDefault();
+    await handleTeamForm(form);
+  }
+});
+
+content.addEventListener('click', event => {
+  const retry = event.target.closest('[data-action="team-retry"]');
+  if (retry) loadTeamPage();
+  const subscription = event.target.closest('[data-action="go-subscription"]');
+  if (subscription) setPage('subscription');
 });
