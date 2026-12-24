@@ -114,3 +114,13 @@ FOUNDER COMMAND CENTRE UPDATE (2026-12-24)
   - `20261225023000_consolidate_growth_team_rls_policies.sql`
 - Deployed Edge Function: `team-management` version 5.
 - No staff invitations have been sent and no existing business/customer/project records have been altered.
+
+
+WHATSAPP TEAM INVITATIONS AND PROJECT ASSIGNMENTS (2026-12-25)
+- Added a WhatsApp contact number to each team member record. Kenyan local mobile numbers are normalized to 254 format; international numbers are accepted.
+- Team invitations require an email and WhatsApp number. Supabase Auth creates the secure email invitation; the website then opens a pre-filled WhatsApp invitation message for the administrator to review and send.
+- Team admins can update a member's WhatsApp number in Team access alongside their role.
+- Project assignment requires an active member with a valid WhatsApp number. After saving, the website opens a pre-filled WhatsApp message with project name, assignment notes, due date when available, and FundiFlow sign-in link.
+- Messages are not sent automatically. The user must press Send in WhatsApp; allow browser pop-ups for the prepared chat tab.
+- Database change: add nullable phone column to public.business_members; existing team records remain intact.
+- Website and Edge Function files updated in GitHub. Confirm Cloudflare Pages publication separately.
