@@ -24,10 +24,12 @@ const normalizeWhatsAppPhone = (value: string) => {
 const hasGrowthAccess = (subscription: any) => {
   const status = String(subscription?.status || "").toLowerCase();
   const periodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end).getTime() : null;
-  return subscription?.is_lifetime === true ||
-    (["Growth", "Business"].includes(subscription?.plan || "") &&
-      ["active", "trialing"].includes(status) &&
-      (periodEnd === null || periodEnd > Date.now()));
+  const growthPlan = ["Growth", "Business"].includes(subscription?.plan || "");
+  return growthPlan && (
+    subscription?.is_lifetime === true ||
+    (["active", "trialing"].includes(status) &&
+      (periodEnd === null || periodEnd > Date.now()))
+  );
 };
 
 Deno.serve(async (req: Request) => {
