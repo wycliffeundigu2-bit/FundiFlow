@@ -1827,6 +1827,7 @@ function updateQuotationPreview(form) {
     form.elements.paymentTerms.value.trim() || 'No payment terms specified.';
   form.querySelector('#quotePreviewNotes').textContent =
     form.elements.notes.value.trim() || 'No additional notes or conditions.';
+  applyDocumentBranding(form);
   form.querySelector('#quotePreviewValidity').classList.toggle(
     'is-placeholder',
     !form.elements.validUntil.value
@@ -1856,6 +1857,181 @@ async function hasProfessionalPdfAccess() {
   const periodIsCurrent = !endValue || new Date(endValue).getTime() > Date.now();
 
   return paidPlan && activeStatus && (isLifetime || periodIsCurrent);
+}
+
+
+function documentSettings() {
+  return state.business.documentSettings || {};
+}
+function documentAccent() {
+  const value = String(documentSettings().accent_color || '#2563eb');
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#2563eb';
+}
+function applyDocumentBranding(form) {
+  const preview = form.querySelector('#quotationPreview');
+  if (!preview) return;
+  const settings = documentSettings();
+  const accent = documentAccent();
+  preview.style.borderTop = `5px solid ${accent}`;
+  const title = preview.querySelector('.quote-preview-document strong');
+  if (title) title.style.color = accent;
+  const brand = preview.querySelector('.quote-preview-brand');
+  const mark = brand?.querySelector('.brand-mark');
+  if (mark) {
+    mark.style.background = accent;
+    const logoUrl = String(settings.logo_url || '').trim();
+    let logo = brand.querySelector('.document-logo');
+    if (logoUrl && /^https:\/\//i.test(logoUrl)) {
+      if (!logo) {
+        logo = document.createElement('img');
+        logo.className = 'document-logo';
+        logo.alt = `${state.business.name || 'Business'} logo`;
+        brand.insertBefore(logo, mark);
+      }
+      logo.src = logoUrl;
+      mark.hidden = true;
+    } else {
+      if (logo) logo.remove();
+      mark.hidden = false;
+    }
+  }
+  const contact = form.querySelector('#quotePreviewBusinessContact');
+  if (contact) {
+    const details = [];
+    if (settings.show_business_phone !== false && state.business.phone) details.push(state.business.phone);
+    if (settings.show_business_email !== false && state.business.email) details.push(state.business.email);
+    contact.textContent = details.join(' · ') || 'Business contact details';
+  }
+  let footer = preview.querySelector('.quote-preview-custom-footer');
+  if (!footer) {
+    footer = document.createElement('p');
+    footer.className = 'quote-preview-custom-footer';
+    preview.appendChild(footer);
+  }
+  footer.textContent = settings.footer_text || 'Thank you for choosing our business.';
+  footer.style.borderTopColor = accent;
+}
+
+async function loadDocumentSettingsAccess() {
+  const locked = document.getElementById('docSettingsLocked');
+  const form = document.getElementById('docSettingsForm');
+  if (!locked || !form) return;
+  try {
+    const result = await window.FundiFlowDB.loadSubscriptionStatus();
+    if (result?.entitlements?.document_customization === true) {
+      locked.hidden = true;
+      form.hidden = false;
+    } else {
+      locked.innerHTML = '<strong>Starter feature locked</strong><p>Upgrade to Starter, Growth or Business to add your logo, choose document colours and set a custom footer.</p><button class="btn btn-secondary" type="button" data-page="subscription">View plans</button>';
+    }
+  } catch (_) {
+    locked.textContent = 'Subscription verification failed. Document customisation stays locked until your plan can be verified.';
+  }
+}
+
+async function hasStarterDocumentAccess(feature = 'professional_pdfs') {
+  const result = await window.FundiFlowDB.loadSubscriptionStatus();
+  if (result?.entitlements?.[feature] !== true) {
+    throw new Error(feature === 'email_delivery'
+      ? 'Email delivery requires an active Starter, Growth or Business plan.'
+      : 'Professional PDFs require an active Starter, Growth or Business plan.');
+  }
+  return true;
+}
+
+function documentHtml(type, record) {
+  const customer = state.customers.find(item => item.id === record.customerId);
+  if (!customer) throw new Error('Customer details are unavailable.');
+  const settings = documentSettings();
+  const accent = documentAccent();
+  const quote = type === 'quotations';
+  const items = quote ? (record.items || []) : [{
+    name: record.title || 'Work supplied', description: record.notes || '',
+    quantity: 1, unitAmount: record.amount, totalAmount: record.amount
+  }];
+  const rows = items.length ? items.map(item => `<tr><td>${escapeHTML(item.name || item.description || 'Work item')}<small>${escapeHTML(item.description || '')}</small></td><td>${escapeHTML(item.quantity ?? 1)}</td><td>${money(item.unitAmount ?? item.unit_price)}</td><td>${money(item.totalAmount ?? item.line_total ?? item.amount)}</td></tr>`).join('') : '<tr><td colspan="4">No line items</td></tr>';
+  const logo = settings.logo_url && /^https:\/\//i.test(settings.logo_url) ? `<img class="logo" src="${escapeHTML(settings.logo_url)}" alt="Business logo">` : '';
+  const contact = [settings.show_business_phone !== false ? state.business.phone : '', settings.show_business_email !== false ? state.business.email : ''].filter(Boolean).map(escapeHTML).join(' · ');
+  const balance = Math.max(0, Number(record.amount || 0) - Number(record.paid || 0));
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${quote ? 'Quotation' : 'Invoice'} ${escapeHTML(record.number)}</title><style>
+  @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#182235;margin:0;font-size:12px}
+  .top{border-top:7px solid ${accent};padding:18px 0 22px;display:flex;justify-content:space-between;align-items:center}
+  .brand{display:flex;align-items:center;gap:12px}.logo{max-width:110px;max-height:64px;object-fit:contain}.brand h1{font-size:19px;margin:0}.muted{color:#657187}.doc-title{text-align:right;color:${accent};font-size:22px;font-weight:800}
+  .meta{display:flex;justify-content:space-between;background:#f5f7fa;padding:16px;margin:18px 0}.meta strong{display:block;margin-bottom:6px}
+  h2{font-size:18px;margin:20px 0 8px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th{background:${accent};color:white;text-align:left;padding:10px 8px}td{padding:10px 8px;border-bottom:1px solid #e5e9ef;vertical-align:top}td small{display:block;color:#657187;margin-top:4px}
+  .total{margin:20px 0 0 auto;width:260px;background:#f5f7fa;padding:14px}.total strong{font-size:18px;color:${accent};display:block;margin-top:8px}.footer{border-top:1px solid #dce2ea;margin-top:50px;padding-top:14px;color:#657187}
+  </style></head><body><header class="top"><div class="brand">${logo}<div><h1>${escapeHTML(state.business.name)}</h1><div class="muted">${contact}</div></div></div><div class="doc-title">${quote ? 'QUOTATION' : 'INVOICE'}<br><small>${escapeHTML(record.number)}</small></div></header>
+  <div class="meta"><div><strong>PREPARED FOR</strong>${escapeHTML(customer.name)}<br>${escapeHTML(customer.email || '')}<br>${escapeHTML(customer.phone || '')}</div><div><strong>DOCUMENT DATE</strong>${escapeHTML(dateLabel((record.createdAt || new Date().toISOString()).slice(0,10)))}<br>${quote ? 'Valid until: ' + escapeHTML(record.validUntil || 'Not specified') : 'Due date: ' + escapeHTML(record.dueDate || 'Not specified')}</div></div>
+  <h2>${escapeHTML(record.title || (quote ? 'Quotation' : 'Invoice'))}</h2><p>${escapeHTML(record.description || '')}</p><table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="total"><span>${quote ? 'Quotation total' : 'Invoice total'}</span><strong>${money(record.amount)}</strong>${quote ? '' : `<p>Paid: ${money(record.paid)}<br>Balance: <strong>${money(balance)}</strong></p>`}</div>
+  ${record.paymentTerms ? `<h3>Payment terms</h3><p>${escapeHTML(record.paymentTerms)}</p>` : ''}${record.notes && quote ? `<h3>Notes and conditions</h3><p>${escapeHTML(record.notes)}</p>` : ''}
+  <footer class="footer">${escapeHTML(settings.footer_text || 'Thank you for choosing our business.')}</footer></body></html>`;
+}
+
+async function handleSavedDocumentPdf(type, id) {
+  const record = state[type]?.find(item => item.id === id);
+  if (!record) { showToast('Document not found.'); return; }
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) { showToast('Allow pop-ups for FundiFlow to prepare the PDF.'); return; }
+  try {
+    await hasStarterDocumentAccess('professional_pdfs');
+    printWindow.document.open();
+    printWindow.document.write(documentHtml(type, record));
+    printWindow.document.close();
+    printWindow.onload = () => { printWindow.focus(); printWindow.print(); };
+  } catch (error) {
+    printWindow.close();
+    showToast(error.message || 'Could not prepare the PDF.');
+  }
+}
+
+function openDocumentEmailModal(type, id) {
+  const record = state[type]?.find(item => item.id === id);
+  const customer = record && state.customers.find(item => item.id === record.customerId);
+  if (!record || !customer) { showToast('Document or customer not found.'); return; }
+  if (!customer.email) { showToast('Add an email address to this customer before sending a document.'); return; }
+  const label = type === 'quotations' ? 'Quotation' : 'Invoice';
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="documentEmailTitle">
+    <div class="modal-head"><div><h2 id="documentEmailTitle">Email ${label} PDF</h2><p>Send a professional PDF copy to your customer.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div>
+    <form id="documentEmailForm" data-document-type="${type}" data-document-id="${escapeHTML(id)}">
+      <div class="field"><label for="documentEmailRecipient">Recipient email</label><input id="documentEmailRecipient" name="recipient_email" type="email" value="${escapeHTML(customer.email)}" required></div>
+      <div class="field"><label for="documentEmailSubject">Subject</label><input id="documentEmailSubject" name="subject" maxlength="180" value="${escapeHTML(label + ' ' + (record.number || '') + ' from ' + state.business.name)}" required></div>
+      <p class="setup-callout">A professional PDF is attached. FundiFlow records whether the email provider accepted it.</p>
+      <div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Send PDF email</button></div>
+      <p id="documentEmailFeedback" class="billing-feedback" role="status" aria-live="polite"></p>
+    </form></section></div>`;
+}
+
+async function handleDocumentEmail(form) {
+  const button = form.querySelector('[type="submit]');
+  const feedback = form.querySelector('#documentEmailFeedback');
+  button.disabled = true;
+  feedback.textContent = 'Verifying Starter access and sending your PDF…';
+  try {
+    await hasStarterDocumentAccess('email_delivery');
+    const { data, error } = await window.supabaseClient.functions.invoke('send-document-email', {
+      body: {
+        document_type: form.dataset.documentType === 'quotations' ? 'quotation' : 'invoice',
+        document_id: form.dataset.documentId,
+        recipient_email: form.elements.recipient_email.value.trim(),
+        subject: form.elements.subject.value.trim()
+      }
+    });
+    if (error) {
+      let message = error.message || 'Email delivery failed.';
+      if (error.context instanceof Response) {
+        try { message = (await error.context.clone().json()).error || message; } catch (_) {}
+      }
+      throw new Error(message);
+    }
+    if (!data?.success) throw new Error(data?.error || 'The email provider did not confirm the request.');
+    modalRoot.innerHTML = '';
+    showToast(data.message || 'Document email accepted by the provider.');
+  } catch (error) {
+    feedback.textContent = error.message || 'Could not send the document email.';
+    feedback.classList.add('is-error');
+    button.disabled = false;
+  }
 }
 
 async function handleQuotationPdfExport(form, button) {
@@ -2286,7 +2462,13 @@ document.addEventListener('click', async event => {
   const actionElement = event.target.closest('[data-action]');
   if (actionElement) {
     const action = actionElement.dataset.action;
-    if (action.startsWith('verify-invoice-payment:')) {
+    if (action.startsWith('pdf-document:')) {
+      const [, type, id] = action.split(':');
+      await handleSavedDocumentPdf(type, id);
+    } else if (action.startsWith('email-document:')) {
+      const [, type, id] = action.split(':');
+      openDocumentEmailModal(type, id);
+    } else if (action.startsWith('verify-invoice-payment:')) {
       const paymentId = action.slice('verify-invoice-payment:'.length);
       actionElement.disabled = true;
       try {
@@ -2521,6 +2703,12 @@ content.addEventListener('submit', async event => {
 
 
 modalRoot.addEventListener('submit', async event => {
+  if (event.target.id === 'documentEmailForm') {
+    event.preventDefault();
+    if (!event.target.reportValidity()) return;
+    await handleDocumentEmail(event.target);
+    return;
+  }
   if (event.target.id === 'portfolioEditForm') {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
