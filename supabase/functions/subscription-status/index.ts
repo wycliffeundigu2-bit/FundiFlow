@@ -94,23 +94,48 @@ Deno.serve(async (req) => {
 
     stage = "transaction history";
 
-    const { data: transactions, error: transactionsError } =
-      await supabase
-        .from("subscription_transactions")
-        .select(
-          "created_at, plan, amount, status, mpesa_receipt_number"
-        )
-        .eq("business_id", business.id)
-        .order("created_at", { ascending: false });
+    const { data: submissions, error: submissionsError } = await supabase
+      .from("subscription_payment_submissions")
+      .select("created_at, plan, amount, status, transaction_reference, verified_at")
+      .eq("business_id", business.id)
+      .order("created_at", { ascending: false });
 
-    if (transactionsError) {
-      console.error("Transaction history query failed:", {
-        message: transactionsError.message,
-        code: transactionsError.code,
-        details: transactionsError.details,
-        hint: transactionsError.hint,
+    // Only verified gateway transactions with an actual M-Pesa receipt number
+    // are shown as completed transactions. Pending manual Pochi submissions
+    // are shown separately with their submitted reference and status.
+    const { data: transactions, error: transactionsError } = await supabase
+      .from("subscription_transactions")
+      .select("created_at, plan, amount, status, mpesa_receipt_number, verified_at")
+      .eq("business_id", business.id)
+      .not("verified_at", "is", null)
+      .not("mpesa_receipt_number", "is", null)
+      .order("created_at", { ascending: false });
+
+    if (submissionsError || transactionsError) {
+      console.error("Subscription billing history query failed:", {
+        submissionsError: submissionsError?.message || null,
+        transactionsError: transactionsError?.message || null,
       });
     }
+
+    const billingHistory = [
+      ...(submissions || []).map((item) => ({
+        created_at: item.created_at,
+        plan: item.plan,
+        amount: item.amount,
+        status: item.status,
+        receipt_reference: item.transaction_reference,
+        source: "Pochi la Biashara submission",
+      })),
+      ...(transactions || []).map((item) => ({
+        created_at: item.created_at,
+        plan: item.plan,
+        amount: item.amount,
+        status: "Verified",
+        receipt_reference: item.mpesa_receipt_number,
+        source: "Verified M-Pesa transaction",
+      })),
+    ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     const trialStartedAt = business.created_at ? new Date(business.created_at) : null;
     let trialEndsAt: Date | null = null;
@@ -150,9 +175,9 @@ Deno.serve(async (req) => {
         entitlement_source: "free",
       },
       free_trial: freeTrial,
-      transactions: transactions || [],
-      transaction_history_warning: transactionsError
-        ? "Subscription loaded, but payment history is temporarily unavailable."
+      billing_history: billingHistory,
+      transaction_history_warning: submissionsError || transactionsError
+        ? "Subscription loaded, but some billing history is temporarily unavailable."
         : null,
     });
 
