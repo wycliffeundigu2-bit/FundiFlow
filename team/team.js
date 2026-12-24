@@ -163,7 +163,7 @@
     finally { button.disabled=false; button.textContent='Sign in to Team Portal →'; }
   });
 
-  $('signOut').addEventListener('click', async () => { await supabase.auth.signOut(); session=null; business=null; member=null; showAuth(); $('loginForm').hidden=false; $('passwordForm').hidden=true; message('You have signed out.',false); });
+  $('signOut').addEventListener('click', async () => { clearInterval(teamRefreshTimer); teamRefreshTimer=null; await supabase.auth.signOut(); session=null; business=null; member=null; showAuth(); $('loginForm').hidden=false; $('passwordForm').hidden=true; message('You have signed out.',false); });
 
   let workspaceLoading = false;
   let startupComplete = false;
