@@ -446,11 +446,11 @@ const subscriptionPlans = [
     price: 0,
     description: 'The essentials for running your business.',
     features: [
-      'Up to 10 new customers per month',
-      'Up to 5 quotations per month',
-      'Up to 5 invoices per month',
-      'Up to 5 projects per month',
-      'KES 50 per-feature unlock for unlimited use until month-end',
+      'First 10 months: unlimited customers',
+      'After the first 10 months: 30 new quotations per month',
+      'After the first 10 months: 30 new invoices per month',
+      'After the first 10 months: 30 new projects per month',
+      'KES 50 adds 30 more entries to one feature until month-end',
       'Invoice balance tracking',
       'Basic reports and data export',
       'Cloud sync for core business records'
@@ -495,8 +495,9 @@ const subscriptionPlans = [
 const subscriptionComparison = [
   ['Customer management', [true, true, true, true]],
   ['Basic quotations and invoice tracking', [true, true, true, true]],
-  ['Monthly creation limits (10 customers; 5 quotations, invoices and projects)', [true, false, false, false]],
-  ['KES 50 per-feature month-end unlock', [true, false, false, false]],
+  ['First 10 months: unlimited new records', [true, false, false, false]],
+  ['After 10 months: 30 new records per feature each month', [true, false, false, false]],
+  ['KES 50 adds 30 entries to one feature until month-end', [true, false, false, false]],
   ['Projects and expenses', [true, true, true, true]],
   ['Basic reports and data export', [true, true, true, true]],
   ['Cloud synchronization', [true, true, true, true]],
@@ -784,9 +785,9 @@ function openFeatureUnlockModal(feature) {
   if (modalRoot.querySelector('#featureUnlockForm')) return;
   modalRoot.innerHTML = `
     <div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="featureUnlockTitle">
-      <div class="modal-head"><div><span class="eyebrow">FREE PLAN MONTHLY LIMIT</span><h2 id="featureUnlockTitle">Unlock ${escapeHTML(featureLabel(feature))}</h2><p>Your Free monthly allowance has been used.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div>
-      <div class="setup-callout"><strong>KES 50 one-time service fee</strong><p>Pay KES 50 to FundiFlow’s Pochi la Biashara. After the receipt is checked and approved, this feature is unlocked for the rest of this calendar month.</p><p><strong>Pay to: 0183486572</strong></p><ol><li>Open M-Pesa and choose Pochi la Biashara.</li><li>Enter 0183486572 and KES 50.</li><li>Complete the payment and keep the M-Pesa receipt.</li></ol></div>
-      <form id="featureUnlockForm" data-feature="${escapeHTML(feature)}"><div class="field"><label for="featureUnlockReference">M-Pesa transaction code</label><input id="featureUnlockReference" name="reference" maxlength="20" autocomplete="off" required placeholder="e.g. QGS32TH5F"></div><p id="featureUnlockMessage" class="billing-feedback" role="status" aria-live="polite">Your feature stays limited until the payment is verified by FundiFlow.</p><div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Submit KES 50 receipt</button></div></form>
+      <div class="modal-head"><div><span class="eyebrow">FREE PLAN USAGE LIMIT</span><h2 id="featureUnlockTitle">Add ${escapeHTML(featureLabel(feature))}</h2><p>Your included monthly entries for this feature have been used.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div>
+      <div class="setup-callout"><strong>KES 50 for 30 additional entries</strong><p>Pay KES 50 to FundiFlow’s Pochi la Biashara. Once the receipt is checked and approved, 30 additional entries are added to this feature until the end of this calendar month. Your existing records remain untouched.</p><p><strong>Pay to: 0183486572</strong></p><ol><li>Open M-Pesa and choose Pochi la Biashara.</li><li>Enter 0183486572 and KES 50.</li><li>Complete the payment and keep the M-Pesa receipt.</li></ol></div>
+      <form id="featureUnlockForm" data-feature="${escapeHTML(feature)}"><div class="field"><label for="featureUnlockReference">M-Pesa transaction code</label><input id="featureUnlockReference" name="reference" maxlength="20" autocomplete="off" required placeholder="e.g. QGS32TH5F"></div><p id="featureUnlockMessage" class="billing-feedback" role="status" aria-live="polite">30 additional entries are added after FundiFlow verifies your M-Pesa receipt.</p><div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Submit KES 50 receipt</button></div></form>
     </section></div>`;
 }
 
