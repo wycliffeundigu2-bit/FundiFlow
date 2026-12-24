@@ -52,6 +52,20 @@ Deno.serve(async (req: Request) => {
         return json({ error: "No pending FundiFlow team invitation was found for this account." }, 404);
       }
 
+      const { data: invitationSubscription, error: invitationSubscriptionError } = await admin
+        .from("business_subscriptions")
+        .select("plan,status,is_lifetime,current_period_end")
+        .eq("business_id", invitation.business_id)
+        .maybeSingle();
+      if (invitationSubscriptionError) throw invitationSubscriptionError;
+      const invitationPlanActive = invitationSubscription?.status === "active" &&
+        ["Growth", "Business"].includes(invitationSubscription?.plan || "") &&
+        (invitationSubscription?.is_lifetime === true ||
+          (invitationSubscription?.current_period_end && new Date(invitationSubscription.current_period_end).getTime() > Date.now()));
+      if (!invitationPlanActive) {
+        return json({ error: "This business needs an active Growth or Business subscription before staff access can be activated." }, 403);
+      }
+
       const { data: activated, error: activateError } = await admin
         .from("business_members")
         .update({ status: "active", updated_at: new Date().toISOString() })
@@ -90,6 +104,15 @@ Deno.serve(async (req: Request) => {
     const isManager = member?.role === "manager";
 
     if (action === "add_comment") {
+      const { data: collaborationSubscription, error: collaborationSubscriptionError } = await admin
+        .from("business_subscriptions").select("plan,status,is_lifetime,current_period_end")
+        .eq("business_id", businessId).maybeSingle();
+      if (collaborationSubscriptionError) throw collaborationSubscriptionError;
+      const collaborationPlanActive = collaborationSubscription?.status === "active" &&
+        ["Growth", "Business"].includes(collaborationSubscription?.plan || "") &&
+        (collaborationSubscription?.is_lifetime === true ||
+          (collaborationSubscription?.current_period_end && new Date(collaborationSubscription.current_period_end).getTime() > Date.now()));
+      if (!collaborationPlanActive) return json({ error: "Project collaboration requires an active Growth or Business subscription." }, 403);
       if (!isOwner && !isAdmin && !isManager && member?.role !== "technician") {
         return json({ error: "You do not have permission to post project updates." }, 403);
       }
