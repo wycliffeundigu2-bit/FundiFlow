@@ -420,17 +420,17 @@
   text-align: center;
 }
 
-/* Large centred watermark, layered behind all customer portal sections. */
+/* Fixed viewport-centred watermark: it stays in one place while the page scrolls. */
 .portal-main .portal-watermark {
-  position: absolute;
+  position: fixed;
   z-index: 0;
-  top: 50%;
-  left: 50%;
+  top: 50vh;
+  left: 50vw;
   right: auto;
   width: min(78vw, 760px);
   height: min(78vw, 760px);
   max-height: 760px;
-  transform: translate(-50%, -25%);
+  transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
   overflow: visible;
@@ -449,10 +449,11 @@
 }
 @media (max-width: 650px) {
   .portal-main .portal-watermark {
-    top: 46%;
+    top: 50vh;
+    left: 50vw;
     width: 92vw;
     height: 92vw;
-    transform: translate(-50%, -20%);
+    transform: translate(-50%, -50%);
     opacity: .14;
   }
   :root[data-theme="light"] .portal-main .portal-watermark { opacity: .11; }
