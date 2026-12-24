@@ -879,3 +879,18 @@ body.authenticated .app-shell { display: flex; }
 .team-project-card .team-comment-form{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .team-remove{display:inline-block;margin-top:7px;color:#f87171}
 @media(max-width:720px){.team-project-grid{grid-template-columns:1fr}}
+
+
+/* Starter document studio */
+.document-settings-card .panel-header { align-items:flex-start; }
+.document-settings-card .subscription-status { white-space:nowrap; }
+.document-setting-toggles { display:flex; flex-wrap:wrap; gap:18px; margin:16px 0 20px; }
+.document-setting-toggles label { display:flex; align-items:center; gap:8px; color:var(--text-secondary, #64748b); font-size:13px; }
+.document-setting-toggles input { accent-color:var(--accent, #2563eb); }
+.document-settings-card input[type="color"] { width:100%; min-height:44px; padding:4px; }
+.document-logo { width:58px; height:48px; object-fit:contain; border-radius:8px; }
+.quote-preview-custom-footer { margin:24px 0 0; padding:12px 0 0; border-top:1px solid #2563eb; color:#64748b; font-size:10px; line-height:1.5; }
+@media (max-width:600px) {
+  .document-setting-toggles { flex-direction:column; gap:12px; }
+  .document-settings-card .panel-header { flex-direction:column; }
+}
