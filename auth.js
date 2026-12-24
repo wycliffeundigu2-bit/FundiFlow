@@ -199,6 +199,12 @@ async function setBusinessDetails(business) {
   window.fundiFlowBusinessId = business.id;
   window.fundiFlowRole = business.member_role || 'owner';
   window.fundiFlowCanManageTeam = ['owner', 'admin'].includes(window.fundiFlowRole);
+  document.querySelector('[data-page="team"]')?.toggleAttribute('hidden', !window.fundiFlowCanManageTeam);
+  document.querySelector('[data-page="subscription"]')?.toggleAttribute('hidden', window.fundiFlowRole !== 'owner');
+  document.querySelector('[data-page="dangerzone"]')?.toggleAttribute('hidden', window.fundiFlowRole !== 'owner');
+  document.querySelector('[data-page="settings"]')?.toggleAttribute('hidden', !['owner', 'admin'].includes(window.fundiFlowRole));
+  const profile = document.querySelector('.profile > span:nth-child(2)');
+  if (profile) profile.innerHTML = '<strong>' + (window.fundiFlowRole === 'owner' ? 'Workspace owner' : 'Team member') + '</strong><small>' + window.fundiFlowRole + ' access</small>';
   window.resetWorkspaceState?.();
   state.business.name = business.business_name || 'My business';
   state.business.phone = business.phone || '';
