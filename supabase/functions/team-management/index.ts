@@ -61,7 +61,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: invitation, error: inviteLookupError } = await admin
         .from("business_members")
-        .select("id,business_id,user_id,email,status,role")
+        .select("id,business_id,user_id,email,full_name,status,role")
         .eq("user_id", user.id)
         .in("status", ["invited", "active"])
         .maybeSingle();
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "This business needs an active Growth or Business subscription before staff access can be activated." }, 403);
       }
 
-      let activated = { id: invitation.id, business_id: invitation.business_id, role: invitation.role };
+      let activated = { id: invitation.id, business_id: invitation.business_id, role: invitation.role, full_name: invitation.full_name, email: invitation.email };
       if (invitation.status === "invited") {
         const { data: accepted, error: activateError } = await admin
           .from("business_members")
@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
           .eq("id", invitation.id)
           .eq("user_id", user.id)
           .eq("status", "invited")
-          .select("id,business_id,role")
+          .select("id,business_id,role,full_name,email")
           .single();
         if (activateError) throw activateError;
         activated = accepted;
