@@ -124,3 +124,10 @@ WHATSAPP TEAM INVITATIONS AND PROJECT ASSIGNMENTS (2026-12-25)
 - Messages are not sent automatically. The user must press Send in WhatsApp; allow browser pop-ups for the prepared chat tab.
 - Database change: add nullable phone column to public.business_members; existing team records remain intact.
 - Website and Edge Function files updated in GitHub. Confirm Cloudflare Pages publication separately.
+
+
+TEAM INVITATION REDIRECT FIX (2026-12-25)
+- The team-management Edge Function now explicitly sets the Supabase Auth invitation redirect to https://fundiflow.pages.dev/.
+- In Supabase Dashboard > Authentication > URL Configuration, set Site URL to https://fundiflow.pages.dev and add https://fundiflow.pages.dev/** to Redirect URLs (or add the exact URL https://fundiflow.pages.dev/).
+- This redirect allowlist entry is required by Supabase Auth. After adding it, create a fresh invitation and use the new link; previously generated invitation links may still point to the old destination.
+- Deployed team-management Edge Function version 8. GitHub main updated with the same source.
