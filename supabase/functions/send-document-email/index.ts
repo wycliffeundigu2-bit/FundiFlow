@@ -321,6 +321,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         from: fromEmail,
         to: [recipient],
+        ...(business.email ? { reply_to: business.email } : {}),
         subject,
         html,
         attachments: [{ filename: `${type}-${number || "document"}.pdf`, content: attachment }],
