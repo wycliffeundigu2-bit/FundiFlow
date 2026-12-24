@@ -1,0 +1,1 @@
+create index if not exists portfolio_items_project_id_idx on public.portfolio_items (project_id);
