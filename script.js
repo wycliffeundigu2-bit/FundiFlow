@@ -1073,11 +1073,11 @@ function renderTeamPage() {
     ${heading('Team management', 'Invite staff, control workspace access and coordinate project work.', '<span class="team-plan-label">Growth &amp; Business</span>')}
     <div class="stats-grid">
       ${statCard('Team members', activeMembers.length, 'Active staff accounts', '♧')}
-      ${statCard('Pending invitations', teamWorkspace.members.filter(member => member.status === 'invited').length, 'Awaiting email acceptance', '✉')}
+      ${statCard('Pending invitations', teamWorkspace.members.filter(member => member.status === 'invited').length, 'Awaiting WhatsApp invitation acceptance', '✉')}
       ${statCard('Project assignments', teamWorkspace.assignments.length, 'Allocated team tasks', '▣')}
     </div>
     ${canAdminTeam ? `<section class="content-card team-section">
-      <div class="panel-header"><div><h2>Invite a team member</h2><p>Add their email and WhatsApp number. FundiFlow creates the secure account invitation by email, then prepares a WhatsApp message for you to send.</p></div></div>
+      <div class="panel-header"><div><h2>Invite a team member</h2><p>Enter the email linked to their secure FundiFlow account invitation and their WhatsApp number. FundiFlow creates a one-time access link and prepares a WhatsApp message for you to send; it does not email the link.</p></div></div>
       <form id="teamInviteForm" class="team-form-grid">
         <label>Full name<input name="full_name" maxlength="100" placeholder="Staff member's name"></label>
         <label>Email address<input name="email" type="email" required placeholder="name@example.com"></label>
@@ -1161,7 +1161,7 @@ async function handleTeamForm(form) {
       if (!phone) throw new Error('This team member has no valid WhatsApp number. Add it in Team access first.');
       whatsappTab = window.open('about:blank', '_blank');
       await teamRequest('assign_project', values);
-      const assignmentMessage = `Hello ${member.full_name || member.email}, you have been assigned to the FundiFlow project: ${project?.project_name || 'Project'}. ${values.notes ? `Assignment: ${values.notes}. ` : ''}${project?.due_date ? `Due date: ${project.due_date}. ` : ''}Please open FundiFlow and sign in to view your workspace and project updates: ${new URL('index.html', window.location.href).toString()}`;
+      const assignmentMessage = `Hello ${member.full_name || member.email}, you have been assigned to the FundiFlow project: ${project?.project_name || 'Project'}. ${values.notes ? `Assignment: ${values.notes}. ` : ''}${project?.due_date ? `Due date: ${project.due_date}. ` : ''}Open your dedicated FundiFlow Team Portal to view your assignment and project updates: ${new URL('team/', window.location.href).toString()}`;
       openPreparedWhatsApp(whatsappTab, phone, assignmentMessage);
       showToast('Project assigned. WhatsApp message prepared.');
     } else if (form.id === 'teamCommentForm' || form.matches('[data-team-comment-form]')) {
