@@ -36,6 +36,11 @@
     <p>View your work, quotations and payments here.</p>
   </div>
 
+  <section class="section customer-portfolio-section" id="customerPortfolioSection" hidden>
+    <div class="portfolio-public-heading"><span class="portfolio-public-eyebrow">CRAFTSMANSHIP · PROJECT SHOWCASE</span><h3>Our Previous Work</h3><p>Take a look at projects completed by this business.</p></div>
+    <div id="customerPortfolioGallery" class="customer-portfolio-grid"></div>
+  </section>
+
   <div class="cards">
     <div class="card">
       <h3>Total Invoices</h3>
@@ -194,6 +199,48 @@ async function submitInvoicePayment(event) {
     feedback.textContent = error.message || 'Could not submit the payment reference.';
     button.disabled = false;
   }
+}
+
+function displayPortfolio(items) {
+  const section = document.getElementById('customerPortfolioSection');
+  const gallery = document.getElementById('customerPortfolioGallery');
+  if (!section || !gallery) return;
+  gallery.replaceChildren();
+  if (!Array.isArray(items) || !items.length) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  items.forEach(item => {
+    const card = document.createElement('article');
+    card.className = 'customer-portfolio-card';
+    const photos = Array.isArray(item.image_paths) ? item.image_paths : [];
+    const image = document.createElement('img');
+    image.loading = 'lazy';
+    image.alt = item.title || 'Completed project';
+    image.src = photos.length
+      ? window.supabaseClient.storage.from('fundi-portfolio').getPublicUrl(photos[0]).data.publicUrl
+      : '';
+    card.appendChild(image);
+    if (photos.length > 1) {
+      const count = document.createElement('span');
+      count.className = 'customer-portfolio-photo-count';
+      count.textContent = photos.length + ' photos';
+      card.appendChild(count);
+    }
+    const body = document.createElement('div');
+    body.className = 'customer-portfolio-card-body';
+    const category = document.createElement('span');
+    category.className = 'customer-portfolio-category';
+    category.textContent = item.category || 'Project';
+    const title = document.createElement('h4');
+    title.textContent = item.title || 'Completed project';
+    const description = document.createElement('p');
+    description.textContent = item.description || 'Quality work delivered by this business.';
+    body.append(category, title, description);
+    card.appendChild(body);
+    gallery.appendChild(card);
+  });
 }
 
 function showEmpty(id, message) {
@@ -638,6 +685,7 @@ async function loadCustomerPortal() {
     const quotations = data.quotations || [];
     const invoices = data.invoices || [];
     const projects = data.projects || [];
+    displayPortfolio(data.portfolio || []);
     // Keep pending submissions visible to the customer, but only verified
     // payments contribute to the paid total or invoice balance.
     const payments = data.payments || [];
