@@ -36,15 +36,62 @@
     return data;
   }
 
-  async function loadWorkspace() {
-    await resolveMembership();
-    const result = ['technician','viewer'].includes(member.role)
-      ? await invoke('my_workspace')
-      : await invoke('dashboard');
-    workspace = result;
-    render();
-    showPortal();
+  let teamRefreshBusy = false;
+  let teamRefreshTimer = null;
+  let teamLastRefresh = 0;
+  function setTeamSyncStatus(label) {
+    const element = $('teamSyncStatus');
+    if (element) element.textContent = label;
   }
+
+  async function loadWorkspace() {
+    if (teamRefreshBusy) return;
+    teamRefreshBusy = true;
+    try {
+      await resolveMembership();
+      const result = ['technician','viewer'].includes(member.role)
+        ? await invoke('my_workspace')
+        : await invoke('dashboard');
+      workspace = result;
+      render();
+      showPortal();
+      teamLastRefresh = Date.now();
+      setTeamSyncStatus('Synced just now');
+      if (!teamRefreshTimer) startTeamAutoRefresh();
+    } finally {
+      teamRefreshBusy = false;
+    }
+  }
+
+  function startTeamAutoRefresh() {
+    clearInterval(teamRefreshTimer);
+    teamRefreshTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine &&
+          Date.now() - teamLastRefresh > 45000) {
+        loadWorkspace().catch(error => setTeamSyncStatus('Sync issue · retrying'));
+      }
+    }, 20000);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine &&
+        Date.now() - teamLastRefresh > 45000) {
+      loadWorkspace().catch(() => setTeamSyncStatus('Sync issue'));
+    }
+  });
+  window.addEventListener('online', () => {
+    setTeamSyncStatus('Reconnecting…');
+    loadWorkspace().catch(() => setTeamSyncStatus('Waiting to sync'));
+  });
+  window.addEventListener('offline', () => setTeamSyncStatus('Offline · reconnect to update'));
+  $('refreshTeam').addEventListener('click', async () => {
+    const button = $('refreshTeam');
+    button.disabled = true;
+    setTeamSyncStatus('Refreshing…');
+    try { await loadWorkspace(); }
+    catch (error) { setTeamSyncStatus('Refresh failed'); message(error.message); }
+    finally { button.disabled = false; }
+  });
 
   function render() {
     const role = member.role;
