@@ -867,3 +867,15 @@ body.authenticated .app-shell { display: flex; }
 .team-error { padding:13px;border:1px solid rgba(248,113,113,.3);border-radius:10px;color:#fca5a5;background:rgba(127,29,29,.12) }
 @media(max-width:900px){.team-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.team-form-grid{grid-template-columns:1fr}.team-section{padding:16px}.team-comment>div{flex-direction:column;gap:4px}}
+
+.team-project-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.team-project-card{min-width:0;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.team-project-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.team-project-head>div{display:grid;gap:5px;min-width:0}
+.team-project-head strong{color:var(--text);font-size:14px;overflow-wrap:anywhere}
+.team-project-head small,.team-project-note{color:var(--subtle);font-size:11px}
+.team-project-note{margin:12px 0;padding:9px 10px;border-left:2px solid var(--cyan);background:rgba(34,211,238,.05);line-height:1.5}
+.team-project-card .team-comment-list{margin-top:12px}
+.team-project-card .team-comment-form{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.team-remove{display:inline-block;margin-top:7px;color:#f87171}
+@media(max-width:720px){.team-project-grid{grid-template-columns:1fr}}
