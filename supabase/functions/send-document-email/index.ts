@@ -95,9 +95,45 @@ async function makePdf(input: {
   };
 
   page.drawRectangle({ x: 0, y: pageSize[1] - 12, width: pageSize[0], height: 12, color: primary });
-  text(input.businessName || "FundiFlow Business", margin, y, 18, bold, primary);
+  let logoWidth = 0;
+  const logoUrl = String(input.settings.logo_url || "");
+  if (/^https:\/\//i.test(logoUrl)) {
+    try {
+      const parsed = new URL(logoUrl);
+      const host = parsed.hostname.toLowerCase();
+      const privateHost = host === "localhost" || host.endsWith(".local") ||
+        host === "127.0.0.1" || host === "::1" ||
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+      if (!privateHost) {
+        const response = await fetch(logoUrl, { signal: AbortSignal.timeout(4000) });
+        const contentType = response.headers.get("content-type") || "";
+        const declaredSize = Number(response.headers.get("content-length") || 0);
+        if (response.ok && declaredSize <= 1024 * 1024 &&
+            (contentType.includes("image/png") || contentType.includes("image/jpeg"))) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          if (bytes.byteLength <= 1024 * 1024) {
+            const image = contentType.includes("image/png")
+              ? await pdf.embedPng(bytes)
+              : await pdf.embedJpg(bytes);
+            const scale = Math.min(58 / image.width, 42 / image.height, 1);
+            const width = image.width * scale;
+            const height = image.height * scale;
+            page.drawImage(image, { x: margin, y: y - height + 8, width, height });
+            logoWidth = width + 12;
+          }
+        }
+      }
+    } catch (logoError) {
+      console.warn("Business logo could not be embedded in document PDF.");
+    }
+  }
+  text(input.businessName || "FundiFlow Business", margin + logoWidth, y, 18, bold, primary);
   y -= 26;
-  text([input.businessPhone, input.businessEmail].filter(Boolean).join("  •  ") || "Business contact", margin, y, 9, regular, muted);
+  const contact = [
+    input.settings.show_business_phone !== false ? input.businessPhone : "",
+    input.settings.show_business_email !== false ? input.businessEmail : "",
+  ].filter(Boolean).join("  •  ");
+  text(contact || "Business contact", margin, y, 9, regular, muted);
   y -= 38;
   text(input.type.toUpperCase(), margin, y, 10, bold, primary);
   text(input.number || "Document", 360, y - 2, 15, bold, dark);
