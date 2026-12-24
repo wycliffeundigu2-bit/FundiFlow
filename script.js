@@ -898,6 +898,7 @@ function renderSettings() {
         <button class="btn btn-primary" type="submit">Save document branding</button>
       </form>
     </section>
+    <section class="content-card settings-section"><div class="panel-header"><div><h2>Recent document emails</h2><p>Track PDF emails accepted by the sending service.</p></div></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Document</th><th>Recipient</th><th>Subject</th><th>Status</th><th>Sent</th></tr></thead><tbody id="documentEmailHistoryBody"><tr><td colspan="5" class="empty-row">Loading email history…</td></tr></tbody></table></div></section>
     <section class="content-card settings-section"><h2>Customer payments awaiting verification</h2><p>Only verify after confirming the transaction in M-Pesa or your statement.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>M-Pesa code</th><th>Action</th></tr></thead><tbody>${pendingRows}</tbody></table></div></section>`;
 }
 
@@ -1123,6 +1124,7 @@ function renderPage(page) {
   if (page === 'team') loadTeamPage();
   if (page === 'reports') loadTierReportSections();
   if (page === 'settings') loadDocumentSettingsAccess();
+  if (page === 'settings') loadDocumentEmailHistory();
   if (page === 'portfolio') loadPortfolio();
 }
 
@@ -1910,6 +1912,54 @@ function applyDocumentBranding(form) {
   }
   footer.textContent = settings.footer_text || 'Thank you for choosing our business.';
   footer.style.borderTopColor = accent;
+}
+
+async function loadDocumentEmailHistory() {
+  const body = document.getElementById('documentEmailHistoryBody');
+  if (!body || !window.fundiFlowBusinessId) return;
+  try {
+    const { data, error } = await window.supabaseClient.from('document_email_logs')
+      .select('document_type,recipient_email,subject,status,sent_at,created_at')
+      .eq('business_id', window.fundiFlowBusinessId)
+      .order('created_at', { ascending: false }).limit(8);
+    if (error) throw error;
+    body.replaceChildren();
+    if (!data?.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 5;
+      cell.className = 'empty-row';
+      cell.textContent = 'No document emails have been sent yet.';
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
+    }
+    data.forEach(item => {
+      const row = document.createElement('tr');
+      const values = [
+        String(item.document_type || 'document').toUpperCase(),
+        item.recipient_email || '',
+        item.subject || '',
+        item.status || 'unknown',
+        item.sent_at ? new Date(item.sent_at).toLocaleString('en-KE') : '—'
+      ];
+      values.forEach(value => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+  } catch (error) {
+    body.replaceChildren();
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 5;
+    cell.className = 'empty-row';
+    cell.textContent = 'Email history is unavailable for this account.';
+    row.appendChild(cell);
+    body.appendChild(row);
+  }
 }
 
 async function loadDocumentSettingsAccess() {
