@@ -638,8 +638,10 @@ async function loadCustomerPortal() {
     const quotations = data.quotations || [];
     const invoices = data.invoices || [];
     const projects = data.projects || [];
-    const payments = (data.payments || [])
-      .filter(payment => payment.verified === true);
+    // Keep pending submissions visible to the customer, but only verified
+    // payments contribute to the paid total or invoice balance.
+    const payments = data.payments || [];
+    const verifiedPayments = payments.filter(payment => payment.verified === true);
 
     const quotationOnly = data.portal_mode === 'quotation';
     document.querySelector('.cards').hidden = quotationOnly;
@@ -655,7 +657,7 @@ async function loadCustomerPortal() {
     document.getElementById('portalBusinessName').textContent =
       data.business.business_name || 'Customer portal';
 
-    const totalPaid = payments.reduce(
+    const totalPaid = verifiedPayments.reduce(
       (sum, payment) => sum + Number(payment.amount || 0), 0
     );
 
