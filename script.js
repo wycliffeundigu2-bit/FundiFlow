@@ -2008,18 +2008,18 @@ function documentHtml(type, record) {
   *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
   html,body{width:100%;margin:0;padding:0}
   body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;font-size:15px;line-height:1.65;overflow:visible}
-  .top{width:100%;border-top:10px solid #123b66;padding:22px 4px 26px;display:flex;justify-content:space-between;align-items:center;gap:18px;break-inside:avoid}
-  .brand{display:flex;align-items:center;gap:14px;min-width:0;max-width:65%}.logo{max-width:120px;max-height:70px;object-fit:contain}.brand h1{font-size:25px;line-height:1.25;margin:0 0 5px;color:#000;overflow-wrap:anywhere}.muted{color:#000!important;font-size:14px;overflow-wrap:anywhere}.doc-title{text-align:right;color:#123b66!important;font-size:28px;line-height:1.25;font-weight:900;min-width:30%;overflow-wrap:anywhere}
-  .meta{width:100%;display:flex;justify-content:space-between;gap:22px;background:#edf1f5;border-left:6px solid #123b66;padding:18px 20px;margin:22px 0;font-size:15px;color:#000;break-inside:avoid}.meta>div{min-width:0;max-width:50%;overflow-wrap:anywhere}.meta strong{display:block;margin-bottom:7px;color:#000}
+  .top{width:100%;border-top:10px solid ${accent};padding:22px 4px 26px;display:flex;justify-content:space-between;align-items:center;gap:18px;break-inside:avoid}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0;max-width:65%}.logo{max-width:120px;max-height:70px;object-fit:contain}.brand h1{font-size:25px;line-height:1.25;margin:0 0 5px;color:#000;overflow-wrap:anywhere}.muted{color:#000!important;font-size:14px;overflow-wrap:anywhere}.doc-title{text-align:right;color:${accent}!important;font-size:28px;line-height:1.25;font-weight:900;min-width:30%;overflow-wrap:anywhere}
+  .meta{width:100%;display:flex;justify-content:space-between;gap:22px;background:#edf1f5;border-left:6px solid ${accent};padding:18px 20px;margin:22px 0;font-size:15px;color:#000;break-inside:avoid}.meta>div{min-width:0;max-width:50%;overflow-wrap:anywhere}.meta strong{display:block;margin-bottom:7px;color:#000}
   h2{font-size:22px;line-height:1.3;margin:24px 0 10px;color:#000;overflow-wrap:anywhere}h3{font-size:17px;line-height:1.35;color:#000}p{line-height:1.65;color:#000;overflow-wrap:anywhere;word-break:normal}
   table{width:100%;max-width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;margin-top:22px;font-size:14px;break-inside:auto}
   thead{display:table-header-group}tfoot{display:table-footer-group}tr{break-inside:avoid;page-break-inside:avoid}
-  th{background:#123b66!important;color:#fff!important;text-align:left;padding:13px 10px;font-size:14px;line-height:1.35;font-weight:800;border:0;border-bottom:3px solid #0a2540;overflow-wrap:break-word}
+  th{background:${accent}!important;color:#fff!important;text-align:left;padding:13px 10px;font-size:14px;line-height:1.35;font-weight:800;border:0;border-bottom:3px solid ${accent};overflow-wrap:break-word}
   th:nth-child(1){width:54%}th:nth-child(2){width:10%}th:nth-child(3){width:18%}th:nth-child(4){width:18%}
   td{padding:13px 10px;border:0;border-bottom:1px solid #8b96a5;vertical-align:top;color:#000!important;line-height:1.55;overflow-wrap:anywhere;word-break:normal}
   td small{display:block;color:#000!important;font-size:13px;line-height:1.5;margin-top:6px;overflow-wrap:anywhere}
-  .total{margin:24px 0 0 auto;width:280px;max-width:100%;background:#edf1f5;border-top:5px solid #123b66;padding:18px;color:#000;break-inside:avoid}.total strong{font-size:23px;line-height:1.3;color:#000!important;display:block;margin-top:8px;overflow-wrap:anywhere}
-  .footer{border-top:2px solid #123b66;margin-top:42px;padding-top:16px;color:#000!important;font-size:14px;line-height:1.6;overflow-wrap:anywhere;break-inside:avoid}
+  .total{margin:24px 0 0 auto;width:280px;max-width:100%;background:#edf1f5;border-top:5px solid ${accent};padding:18px;color:#000;break-inside:avoid}.total strong{font-size:23px;line-height:1.3;color:#000!important;display:block;margin-top:8px;overflow-wrap:anywhere}
+  .footer{border-top:2px solid ${accent};margin-top:42px;padding-top:16px;color:#000!important;font-size:14px;line-height:1.6;overflow-wrap:anywhere;break-inside:avoid}
   @media print{body{font-size:15px}a{color:#000;text-decoration:none}.meta,.total,th{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}
   @media screen{body{max-width:210mm;margin:24px auto;padding:18mm;background:#fff;box-shadow:0 2px 18px #0002}}
   </style></head><body><header class="top"><div class="brand">${logo}<div><h1>${escapeHTML(state.business.name)}</h1><div class="muted">${contact}</div></div></div><div class="doc-title">${quote ? 'QUOTATION' : 'INVOICE'}<br><small>${escapeHTML(record.number)}</small></div></header>
