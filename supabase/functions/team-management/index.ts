@@ -44,11 +44,11 @@ Deno.serve(async (req: Request) => {
         .from("business_members")
         .select("id,business_id,user_id,email,status,role")
         .eq("user_id", user.id)
-        .eq("status", "invited")
+        .in("status", ["invited", "active"])
         .maybeSingle();
 
       if (inviteLookupError) throw inviteLookupError;
-      if (!invitation || invitation.email.toLowerCase() !== email) {
+      if (!invitation || !["invited", "active"].includes(invitation.status) || invitation.email.toLowerCase() !== email) {
         return json({ error: "No pending FundiFlow team invitation was found for this account." }, 404);
       }
 
@@ -66,16 +66,19 @@ Deno.serve(async (req: Request) => {
         return json({ error: "This business needs an active Growth or Business subscription before staff access can be activated." }, 403);
       }
 
-      const { data: activated, error: activateError } = await admin
-        .from("business_members")
-        .update({ status: "active", updated_at: new Date().toISOString() })
-        .eq("id", invitation.id)
-        .eq("user_id", user.id)
-        .eq("status", "invited")
-        .select("id,business_id,role")
-        .single();
-
-      if (activateError) throw activateError;
+      let activated = { id: invitation.id, business_id: invitation.business_id, role: invitation.role };
+      if (invitation.status === "invited") {
+        const { data: accepted, error: activateError } = await admin
+          .from("business_members")
+          .update({ status: "active", updated_at: new Date().toISOString() })
+          .eq("id", invitation.id)
+          .eq("user_id", user.id)
+          .eq("status", "invited")
+          .select("id,business_id,role")
+          .single();
+        if (activateError) throw activateError;
+        activated = accepted;
+      }
       const { data: business, error: businessError } = await admin
         .from("businesses")
         .select("id,business_name,phone,email,account_status")
