@@ -69,6 +69,13 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = true
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                settings.safeBrowsingEnabled = true
+            }
             settings.loadsImagesAutomatically = true
             settings.javaScriptCanOpenWindowsAutomatically = true
             settings.setSupportMultipleWindows(false)
@@ -148,8 +155,12 @@ class MainActivity : Activity() {
     private fun routeUrl(uri: Uri): Boolean {
         val scheme = uri.scheme.orEmpty()
         val host = uri.host.orEmpty()
-        if (scheme == "https" && host == "fundiflow.pages.dev") return false
-        if (scheme == "http" || scheme == "https" || scheme == "tel" || scheme == "mailto" || scheme == "whatsapp") {
+        val isFundiFlowHost = host == "fundiflow.pages.dev"
+        val isSupabaseAuthHost = host == "lrcemxsqrpmkbrzdycwh.supabase.co" &&
+            uri.path.orEmpty().startsWith("/auth/v1/")
+        if (scheme == "https" && (isFundiFlowHost || isSupabaseAuthHost)) return false
+        if (scheme == "http" || scheme == "https" || scheme == "tel" ||
+            scheme == "mailto" || scheme == "whatsapp" || scheme == "sms") {
             return try {
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
                 true
@@ -158,7 +169,8 @@ class MainActivity : Activity() {
                 true
             }
         }
-        return false
+        // Block unknown schemes instead of letting WebView attempt to interpret them.
+        return true
     }
 
     @Deprecated("Deprecated in Android, retained for WebView file upload compatibility")
