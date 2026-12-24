@@ -587,6 +587,30 @@ if (!business) {
         return json({ error: "Could not load the business portfolio." }, 500);
       }
 
+      // The bucket is private: issue short-lived signed URLs only for
+      // published portfolio photos rather than exposing raw storage paths.
+      const portfolioWithUrls = await Promise.all((portfolioItems || []).map(async (item) => {
+        const signedUrls: string[] = [];
+        for (const path of item.image_paths || []) {
+          const { data: signed, error: signedError } = await admin.storage
+            .from("fundi-portfolio")
+            .createSignedUrl(path, 60 * 60);
+          if (signedError || !signed?.signedUrl) {
+            console.error("Portfolio photo signing failed:", signedError);
+            continue;
+          }
+          signedUrls.push(signed.signedUrl);
+        }
+        return {
+          id: item.id,
+          title: item.title,
+          description: item.description,
+          category: item.category,
+          image_urls: signedUrls,
+          created_at: item.created_at
+        };
+      }));
+
       return json({
         success: true,
         portal_mode: link.portal_mode || (link.quotation_id ? "quotation" : "customer"),
@@ -597,7 +621,7 @@ if (!business) {
         invoices: invoiceResult.data || [],
         projects: projectResult.data || [],
         payments,
-        portfolio: portfolioItems || []
+        portfolio: portfolioWithUrls
       });
     }
 
