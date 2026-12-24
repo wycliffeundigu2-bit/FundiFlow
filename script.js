@@ -2004,12 +2004,15 @@ function documentHtml(type, record) {
   const contact = [settings.show_business_phone !== false ? state.business.phone : '', settings.show_business_email !== false ? state.business.email : ''].filter(Boolean).map(escapeHTML).join(' · ');
   const balance = Math.max(0, Number(record.amount || 0) - Number(record.paid || 0));
   return `<!doctype html><html><head><meta charset="utf-8"><title>${quote ? 'Quotation' : 'Invoice'} ${escapeHTML(record.number)}</title><style>
-  @page{size:A4;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#182235;margin:0;font-size:12px}
-  .top{border-top:7px solid ${accent};padding:18px 0 22px;display:flex;justify-content:space-between;align-items:center}
-  .brand{display:flex;align-items:center;gap:12px}.logo{max-width:110px;max-height:64px;object-fit:contain}.brand h1{font-size:19px;margin:0}.muted{color:#657187}.doc-title{text-align:right;color:${accent};font-size:22px;font-weight:800}
-  .meta{display:flex;justify-content:space-between;background:#f5f7fa;padding:16px;margin:18px 0}.meta strong{display:block;margin-bottom:6px}
-  h2{font-size:18px;margin:20px 0 8px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th{background:${accent};color:white;text-align:left;padding:10px 8px}td{padding:10px 8px;border-bottom:1px solid #e5e9ef;vertical-align:top}td small{display:block;color:#657187;margin-top:4px}
-  .total{margin:20px 0 0 auto;width:260px;background:#f5f7fa;padding:14px}.total strong{font-size:18px;color:${accent};display:block;margin-top:8px}.footer{border-top:1px solid #dce2ea;margin-top:50px;padding-top:14px;color:#657187}
+  @page{size:A4;margin:16mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:14px;line-height:1.55}
+  .top{border-top:9px solid ${accent};padding:20px 0 24px;display:flex;justify-content:space-between;align-items:center}
+  .brand{display:flex;align-items:center;gap:14px}.logo{max-width:120px;max-height:70px;object-fit:contain}.brand h1{font-size:24px;margin:0;color:#000}.muted{color:#000;font-size:13px}.doc-title{text-align:right;color:${accent};font-size:27px;font-weight:800}
+  .meta{display:flex;justify-content:space-between;background:#f0f2f5;border-left:5px solid ${accent};padding:18px;margin:20px 0;font-size:14px;color:#000}.meta strong{display:block;margin-bottom:7px;color:#000}
+  h2{font-size:21px;margin:22px 0 10px;color:#000}h3{font-size:16px;color:#000}p{line-height:1.6;color:#000}
+  table{width:100%;border-collapse:collapse;margin-top:22px;font-size:13px}th{background:${accent};color:#fff;text-align:left;padding:12px 9px;font-size:13px;font-weight:800;border-bottom:2px solid #000}td{padding:12px 9px;border-bottom:1px solid #aeb6c2;vertical-align:top;color:#000}td small{display:block;color:#000;font-size:12px;margin-top:5px}
+  .total{margin:22px 0 0 auto;width:280px;background:#eef1f5;border-top:4px solid ${accent};padding:16px;color:#000}.total strong{font-size:21px;color:#000;display:block;margin-top:8px}.footer{border-top:2px solid ${accent};margin-top:50px;padding-top:14px;color:#000;font-size:13px}
+  @media print{body{font-size:14px}a{color:#000;text-decoration:none}}
   </style></head><body><header class="top"><div class="brand">${logo}<div><h1>${escapeHTML(state.business.name)}</h1><div class="muted">${contact}</div></div></div><div class="doc-title">${quote ? 'QUOTATION' : 'INVOICE'}<br><small>${escapeHTML(record.number)}</small></div></header>
   <div class="meta"><div><strong>PREPARED FOR</strong>${escapeHTML(customer.name)}<br>${escapeHTML(customer.email || '')}<br>${escapeHTML(customer.phone || '')}</div><div><strong>DOCUMENT DATE</strong>${escapeHTML(dateLabel((record.createdAt || new Date().toISOString()).slice(0,10)))}<br>${quote ? 'Valid until: ' + escapeHTML(record.validUntil || 'Not specified') : 'Due date: ' + escapeHTML(record.dueDate || 'Not specified')}</div></div>
   <h2>${escapeHTML(record.title || (quote ? 'Quotation' : 'Invoice'))}</h2><p>${escapeHTML(record.description || '')}</p><table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
