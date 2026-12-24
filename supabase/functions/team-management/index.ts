@@ -259,18 +259,35 @@ Deno.serve(async (req: Request) => {
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ error: "This email already belongs to a team member or has a pending invitation." }, 409);
 
-      // Always send staff invitation links back to the live FundiFlow website.
-      // The redirect URL must also be present in Supabase Auth's allowed redirect URLs.
-      const { data: invite, error: sendError } = await admin.auth.admin.generateLink({
+      // Existing Auth users can also join a business team. For a new account,
+      // generate an invite link; for an already-registered email, generate a
+      // one-time magic link instead. Both are delivered by the owner through WhatsApp.
+      // The redirect URL must be present in Supabase Auth's allowed redirect URLs.
+      const redirectTo = "https://fundiflow.pages.dev/team/?flow=invite";
+      let { data: invite, error: sendError } = await admin.auth.admin.generateLink({
         type: "invite",
         email,
-        options: {
-          redirectTo: "https://fundiflow.pages.dev/team/?flow=invite"
-        }
+        options: { redirectTo }
       });
+
+      const alreadyRegistered = Boolean(sendError) && (
+        String(sendError.code || "").toLowerCase() === "user_already_exists" ||
+        /already (?:been )?registered|already exists|user already exists/i.test(sendError.message || "")
+      );
+
+      if (alreadyRegistered) {
+        const existingLink = await admin.auth.admin.generateLink({
+          type: "magiclink",
+          email,
+          options: { redirectTo }
+        });
+        invite = existingLink.data;
+        sendError = existingLink.error;
+      }
+
       if (sendError || !invite?.user || !invite?.properties?.action_link) {
-        console.error("Team invitation link generation failed:", sendError);
-        return json({ error: sendError?.message || "Could not generate the secure invitation link." }, 400);
+        console.error("Team access link generation failed:", sendError);
+        return json({ error: "FundiFlow could not create a secure access link for this address. Check the email and try again." }, 400);
       }
 
       const { data: saved, error: saveError } = await admin.from("business_members").insert({
