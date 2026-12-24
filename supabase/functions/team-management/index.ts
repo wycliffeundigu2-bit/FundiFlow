@@ -11,6 +11,15 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
   headers: { ...corsHeaders, "Content-Type": "application/json" }
 });
 
+const normalizeWhatsAppPhone = (value: string) => {
+  let digits = String(value || "").trim().replace(/[^\d+]/g, "");
+  if (digits.startsWith("+")) digits = digits.slice(1);
+  else if (digits.startsWith("00")) digits = digits.slice(2);
+  if (/^0[17]\d{8}$/.test(digits)) digits = \`254\${digits.slice(1)}\`;
+  else if (/^[17]\d{8}$/.test(digits)) digits = \`254\${digits}\`;
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
+};
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST requests only." }, 405);
@@ -189,7 +198,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "dashboard") {
       const [members, assignments, projects, comments] = await Promise.all([
-        admin.from("business_members").select("id,email,full_name,role,status,created_at").eq("business_id", businessId).neq("status", "removed").order("created_at", { ascending: false }),
+        admin.from("business_members").select("id,email,full_name,phone,role,status,created_at").eq("business_id", businessId).neq("status", "removed").order("created_at", { ascending: false }),
         admin.from("project_assignments").select("id,project_id,member_id,notes,created_at").eq("business_id", businessId).order("created_at", { ascending: false }),
         admin.from("projects").select("id,project_name,status,due_date").eq("business_id", businessId).order("created_at", { ascending: false }).limit(100),
         admin.from("project_comments").select("id,project_id,author_user_id,message,created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50)
@@ -210,8 +219,10 @@ Deno.serve(async (req: Request) => {
       if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can invite staff." }, 403);
       const email = String(body.email || "").trim().toLowerCase();
       const fullName = String(body.full_name || "").trim();
+      const phone = normalizeWhatsAppPhone(body.phone);
       const role = String(body.role || "technician");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid staff email address." }, 400);
+      if (!phone) return json({ error: "Enter a valid WhatsApp number with country code." }, 400);
       if (!["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid team role." }, 400);
 
       const { data: duplicate, error: duplicateError } = await admin
@@ -232,10 +243,11 @@ Deno.serve(async (req: Request) => {
         user_id: invite.user.id,
         email,
         full_name: fullName || null,
+        phone,
         role,
         status: "invited",
         invited_by: user.id
-      }).select("id,email,full_name,role,status,created_at").single();
+      }).select("id,email,full_name,phone,role,status,created_at").single();
 
       if (saveError) {
         console.error("Team invitation record failed:", saveError);
@@ -248,12 +260,14 @@ Deno.serve(async (req: Request) => {
       if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can change roles." }, 403);
       const memberId = String(body.member_id || "");
       const role = String(body.role || "");
+      const phone = normalizeWhatsAppPhone(body.phone);
       if (!memberId || !["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid member and role." }, 400);
+      if (body.phone !== undefined && !phone) return json({ error: "Enter a valid WhatsApp number with country code." }, 400);
       const { data: target } = await admin.from("business_members").select("user_id")
         .eq("id", memberId).eq("business_id", businessId).maybeSingle();
       if (target?.user_id === user.id) return json({ error: "You cannot change your own team role." }, 403);
       const { data: updated, error } = await admin.from("business_members")
-        .update({ role, updated_at: new Date().toISOString() })
+        .update({ role, ...(body.phone !== undefined ? { phone } : {}), updated_at: new Date().toISOString() })
         .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
         .select("id,email,full_name,role,status").maybeSingle();
       if (error) throw error;
@@ -283,15 +297,16 @@ Deno.serve(async (req: Request) => {
       const memberId = String(body.member_id || "");
       const notes = String(body.notes || "").trim().slice(0, 1000);
       const [{ data: project }, { data: target }] = await Promise.all([
-        admin.from("projects").select("id").eq("id", projectId).eq("business_id", businessId).maybeSingle(),
-        admin.from("business_members").select("id").eq("id", memberId).eq("business_id", businessId).eq("status", "active").maybeSingle()
+        admin.from("projects").select("id,project_name,status,due_date").eq("id", projectId).eq("business_id", businessId).maybeSingle(),
+        admin.from("business_members").select("id,full_name,email,phone").eq("id", memberId).eq("business_id", businessId).eq("status", "active").maybeSingle()
       ]);
       if (!project || !target) return json({ error: "Choose a project and an active team member from this business." }, 400);
+      if (!normalizeWhatsAppPhone(target.phone)) return json({ error: "Add a valid WhatsApp number to this team member before assigning a project." }, 400);
       const { data: assignment, error } = await admin.from("project_assignments").upsert({
         business_id: businessId, project_id: projectId, member_id: memberId, assigned_by: user.id, notes: notes || null
       }, { onConflict: "project_id,member_id" }).select("id,project_id,member_id,notes,created_at").single();
       if (error) throw error;
-      return json({ success: true, assignment });
+      return json({ success: true, assignment, member: target, project });
     }
 
     if (action === "unassign_project") {
