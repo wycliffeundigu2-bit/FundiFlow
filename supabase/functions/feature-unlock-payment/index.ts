@@ -85,6 +85,7 @@ Deno.serve(async (req) => {
       .from("feature_unlock_payment_submissions")
       .select("id")
       .ilike("transaction_reference", reference)
+      .limit(1)
       .maybeSingle();
     if (duplicateError) throw duplicateError;
 
