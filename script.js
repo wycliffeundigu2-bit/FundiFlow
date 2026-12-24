@@ -3116,7 +3116,7 @@ window.loadCloudCustomers = async function () {
     throw new Error('Central database manager is not loaded.');
   }
 
-  if (!navigator.onLine) { setFundiSyncStatus('Offline · cached view', 'warn'); throw new Error('You are offline. Reconnect to refresh your cloud workspace.'); }
+  if (!navigator.onLine) { setFundiSyncStatus('Offline · reconnect', 'warn'); throw new Error('You are offline. Reconnect to refresh your cloud workspace.'); }
   if (fundiCloudRefreshBusy) return;
   fundiCloudRefreshBusy = true;
   let records;
