@@ -928,8 +928,9 @@ function renderTeamPage() {
           <select name="role" aria-label="Role for ${teamEsc(member.email)}">
             ${['admin','manager','technician','viewer'].map(role => `<option value="${role}" ${member.role === role ? 'selected' : ''}>${role[0].toUpperCase()+role.slice(1)}</option>`).join('')}
           </select>
+          <input name="phone" type="tel" value="${teamEsc(member.phone || '')}" placeholder="WhatsApp number" aria-label="WhatsApp number for ${teamEsc(member.email)}">
           <button class="btn btn-secondary btn-small" type="submit">Save</button>
-        </form>` : `<span class="team-status">${teamEsc(member.role)}</span>`}
+        </form>` : `<span class="team-status">${teamEsc(member.role)}</span><br><small>${teamEsc(member.phone || 'No WhatsApp number')}</small>`}
       </td>
       <td>${new Date(member.created_at).toLocaleDateString('en-KE')}${canAdminTeam ? `<br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="4" class="empty-row">No team members yet. Invite your first staff member above.</td></tr>';
@@ -954,12 +955,13 @@ function renderTeamPage() {
       ${statCard('Project assignments', teamWorkspace.assignments.length, 'Allocated team tasks', '▣')}
     </div>
     ${canAdminTeam ? `<section class="content-card team-section">
-      <div class="panel-header"><div><h2>Invite a team member</h2><p>They will receive an email invitation to join this business workspace.</p></div></div>
+      <div class="panel-header"><div><h2>Invite a team member</h2><p>Add their email and WhatsApp number. FundiFlow creates the secure account invitation by email, then prepares a WhatsApp message for you to send.</p></div></div>
       <form id="teamInviteForm" class="team-form-grid">
         <label>Full name<input name="full_name" maxlength="100" placeholder="Staff member's name"></label>
         <label>Email address<input name="email" type="email" required placeholder="name@example.com"></label>
+        <label>WhatsApp number<input name="phone" type="tel" required inputmode="tel" placeholder="+254 7XX XXX XXX"></label>
         <label>Workspace role<select name="role"><option value="technician">Technician</option><option value="manager">Manager</option><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
-        <button class="btn btn-primary" type="submit">Send invitation</button>
+        <button class="btn btn-primary" type="submit">Invite on WhatsApp</button>
       </form>
       <p class="team-help">Admins can manage team access. Managers can coordinate projects and operational records. Technicians can view project work and post updates. Viewers have read-only access.</p>
     </section>` : ''}
@@ -968,7 +970,7 @@ function renderTeamPage() {
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Staff member</th><th>Status</th><th>Role</th><th>Added</th></tr></thead><tbody>${memberRows}</tbody></table></div>
     </section>
     <section class="content-card team-section">
-      <div class="panel-header"><div><h2>Project assignments</h2><p>Allocate a project to an active team member.</p></div></div>
+      <div class="panel-header"><div><h2>Project assignments</h2><p>Allocate a project to an active team member. FundiFlow prepares a WhatsApp assignment message for the selected member.</p></div></div>
       <form id="teamAssignForm" class="team-form-grid">
         <label>Project<select name="project_id" required><option value="">Choose project</option>${projectOptions}</select></label>
         <label>Team member<select name="member_id" required><option value="">Choose staff member</option>${memberOptions}</select></label>
@@ -1003,26 +1005,53 @@ async function loadTeamPage() {
   }
 }
 
+function openPreparedWhatsApp(tab, phone, message) {
+  const normalized = normalizeWhatsAppPhone(phone);
+  if (!normalized) throw new Error('Enter a valid WhatsApp number, including the country code.');
+  const url = `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+  if (tab && !tab.closed) {
+    tab.opener = null;
+    tab.location.href = url;
+  } else {
+    showToast('Saved successfully. Allow pop-ups to open the prepared WhatsApp message.');
+  }
+}
+
 async function handleTeamForm(form) {
   const button = form.querySelector('[type="submit"]');
   button.disabled = true;
   const values = Object.fromEntries(new FormData(form).entries());
+  let whatsappTab = null;
   try {
     if (form.id === 'teamInviteForm') {
-      const result = await teamRequest('invite', values);
-      showToast(result.message || 'Invitation sent.');
+      const phone = normalizeWhatsAppPhone(values.phone);
+      if (!phone) throw new Error('Enter a valid WhatsApp number, e.g. +254 7XX XXX XXX.');
+      whatsappTab = window.open('about:blank', '_blank');
+      const result = await teamRequest('invite', { ...values, phone });
+      const inviteMessage = `Hello ${values.full_name || 'there'}, you have been invited to join ${state.business.name || 'our'} team on FundiFlow as a ${values.role}. Please accept the secure invitation sent to ${values.email}, then sign in at ${new URL('index.html', window.location.href).toString()}. We look forward to working with you.`;
+      openPreparedWhatsApp(whatsappTab, phone, inviteMessage);
+      showToast(result.message || 'Invitation created. WhatsApp message prepared.');
     } else if (form.id === 'teamAssignForm') {
+      const member = teamWorkspace.members.find(item => item.id === values.member_id);
+      const project = teamWorkspace.projects.find(item => item.id === values.project_id);
+      if (!member) throw new Error('Choose a team member.');
+      const phone = normalizeWhatsAppPhone(member.phone);
+      if (!phone) throw new Error('This team member has no valid WhatsApp number. Add it in Team access first.');
+      whatsappTab = window.open('about:blank', '_blank');
       await teamRequest('assign_project', values);
-      showToast('Project assigned to the team member.');
+      const assignmentMessage = `Hello ${member.full_name || member.email}, you have been assigned to the FundiFlow project: ${project?.project_name || 'Project'}. ${values.notes ? `Assignment: ${values.notes}. ` : ''}${project?.due_date ? `Due date: ${project.due_date}. ` : ''}Please open FundiFlow and sign in to view your workspace and project updates: ${new URL('index.html', window.location.href).toString()}`;
+      openPreparedWhatsApp(whatsappTab, phone, assignmentMessage);
+      showToast('Project assigned. WhatsApp message prepared.');
     } else if (form.id === 'teamCommentForm' || form.matches('[data-team-comment-form]')) {
       await teamRequest('add_comment', values);
       showToast('Team update posted.');
     } else if (form.matches('[data-team-role-form]')) {
-      await teamRequest('update_member', { member_id: form.dataset.memberId, role: values.role });
-      showToast('Team member role updated.');
+      await teamRequest('update_member', { member_id: form.dataset.memberId, role: values.role, phone: values.phone });
+      showToast('Team role and WhatsApp number updated.');
     }
     await loadTeamPage();
   } catch (error) {
+    if (whatsappTab && !whatsappTab.closed) whatsappTab.close();
     showToast(error.message || 'Could not update the team.');
     button.disabled = false;
   }
