@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07111f">
-  <meta name="description" content="FundiFlow Team Portal — your projects, tasks and team updates.">
+    <link rel="manifest" href="/manifest.webmanifest">
+<meta name="description" content="FundiFlow Team Portal — your projects, tasks and team updates.">
   <title>Team Portal | FundiFlow</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,5 +57,13 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../supabase-config.js"></script>
   <script src="team.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+          .catch(error => console.warn('FundiFlow offline shell could not be registered:', error));
+      });
+    }
+  </script>
 </body>
 </html>
