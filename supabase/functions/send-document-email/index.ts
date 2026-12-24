@@ -102,13 +102,13 @@ async function makePdf(input: {
       const parsed = new URL(logoUrl);
       const host = parsed.hostname.toLowerCase();
       const privateHost = host === "localhost" || host.endsWith(".local") ||
-        host === "127.0.0.1" || host === "::1" ||
-        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+        host === "127.0.0.1" || host === "::1" || host.endsWith(".internal") ||
+        /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
       if (!privateHost) {
         const response = await fetch(logoUrl, { signal: AbortSignal.timeout(4000) });
         const contentType = response.headers.get("content-type") || "";
         const declaredSize = Number(response.headers.get("content-length") || 0);
-        if (response.ok && declaredSize <= 1024 * 1024 &&
+        if (response.ok && declaredSize > 0 && declaredSize <= 1024 * 1024 &&
             (contentType.includes("image/png") || contentType.includes("image/jpeg"))) {
           const bytes = new Uint8Array(await response.arrayBuffer());
           if (bytes.byteLength <= 1024 * 1024) {
