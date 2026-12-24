@@ -103,7 +103,7 @@ FOUNDER COMMAND CENTRE UPDATE (2026-12-24)
 - Added private role/permission helpers and role-aware RLS policies. Technicians can read only assigned projects; viewers have read-only project visibility; managers can coordinate operational records and project assignments; admins can manage staff; owners retain billing and subscription control.
 - Team access is restricted to an active Growth or Business subscription. Existing business owners and their records are unchanged.
 - Added the `team-management` Edge Function (JWT required) for invitations, membership activation, role changes, staff access removal, project assignments and project updates.
-- Staff invitations use Supabase Auth `inviteUserByEmail`; the project must have working Auth email delivery and a configured Site URL/redirect allowlist. Existing confirmed Auth accounts cannot be invited with this flow yet.
+- Staff invitations use Supabase Auth `generateLink` to create a secure invite link for WhatsApp delivery. Existing confirmed Auth accounts cannot be invited with this flow yet.
 - Staff accounts must accept their invitation before workspace access is activated. Removing a member revokes business access without deleting their personal Auth account or business records.
 - Added a Team workspace in the main app for inviting staff, changing roles, assigning projects and posting progress updates. Technicians see only their assigned projects; viewers see a read-only project overview.
 - Migrations:
@@ -112,7 +112,7 @@ FOUNDER COMMAND CENTRE UPDATE (2026-12-24)
   - `20261225014500_enforce_growth_entitlement_for_team_access.sql`
   - `20261225020000_grant_service_role_team_table_access.sql`
   - `20261225023000_consolidate_growth_team_rls_policies.sql`
-- Deployed Edge Function: `team-management` version 5.
+- Deployed Edge Function: `team-management` version 6 (WhatsApp invitation links and project assignment contacts).
 - No staff invitations have been sent and no existing business/customer/project records have been altered.
 
 
