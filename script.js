@@ -463,8 +463,10 @@ function renderPortfolio() {
     <section class="portfolio-library-section"><div class="panel-header"><div><h2>Portfolio gallery</h2><p>Manage the work customers can see.</p></div><span class="subtle" id="portfolioCount">Loading…</span></div><div id="portfolioGrid" class="portfolio-grid"><div class="portfolio-loading">Loading your work gallery…</div></div></section>`;
 }
 
-function portfolioPublicUrl(path) {
-  return window.supabaseClient.storage.from('fundi-portfolio').getPublicUrl(path).data.publicUrl;
+async function portfolioSignedUrl(path) {
+  const { data, error } = await window.supabaseClient.storage.from('fundi-portfolio').createSignedUrl(path, 3600);
+  if (error) throw error;
+  return data.signedUrl;
 }
 
 function renderPortfolioCards(items) {
@@ -477,7 +479,7 @@ function renderPortfolioCards(items) {
     return;
   }
   grid.innerHTML = items.map(item => {
-    const photos = (item.image_paths || []).map(path => portfolioPublicUrl(path));
+    const photos = item.image_urls || [];
     return `<article class="portfolio-work-card">
       <div class="portfolio-work-image"><img src="${escapeHTML(photos[0] || '')}" alt="${escapeHTML(item.title)}" loading="lazy">${photos.length > 1 ? `<span class="portfolio-photo-count">＋${photos.length - 1} photos</span>` : ''}</div>
       <div class="portfolio-work-body"><div class="portfolio-work-meta"><span>${escapeHTML(item.category)}</span><span class="portfolio-publish-state ${item.published ? 'is-published' : ''}">${item.published ? 'LIVE ON CUSTOMER LINK' : 'HIDDEN'}</span></div><h3>${escapeHTML(item.title)}</h3><p>${escapeHTML(item.description || 'No project description added.')}</p><div class="portfolio-work-actions"><button class="btn btn-secondary btn-small" data-action="portfolio-toggle:${escapeHTML(item.id)}">${item.published ? 'Unpublish' : 'Publish'}</button><button class="text-link" data-action="portfolio-delete:${escapeHTML(item.id)}">Delete post</button></div></div>
@@ -493,7 +495,10 @@ async function loadPortfolio() {
       .eq('business_id', window.fundiFlowBusinessId)
       .order('display_order', { ascending: true }).order('created_at', { ascending: false });
     if (error) throw error;
-    portfolioItems = data || [];
+    portfolioItems = await Promise.all((data || []).map(async item => ({
+      ...item,
+      image_urls: await Promise.all((item.image_paths || []).map(path => portfolioSignedUrl(path)))
+    })));
     renderPortfolioCards(portfolioItems);
   } catch (error) {
     console.error('Portfolio load failed:', error);
