@@ -111,5 +111,6 @@ FOUNDER COMMAND CENTRE UPDATE (2026-12-24)
   - `20261225010000_restrict_technicians_to_assigned_projects_and_split_payment_access.sql`
   - `20261225014500_enforce_growth_entitlement_for_team_access.sql`
   - `20261225020000_grant_service_role_team_table_access.sql`
+  - `20261225023000_consolidate_growth_team_rls_policies.sql`
 - Deployed Edge Function: `team-management` version 5.
 - No staff invitations have been sent and no existing business/customer/project records have been altered.
