@@ -1,14 +1,14 @@
 const STORAGE_KEY = 'fundiflow.workspace.v1';
 
 const emptyState = () => ({
-  business: { name: 'My business', currency: 'KES', phone: '', email: '' },
+  business: { name: 'My business', currency: 'KES', phone: '', email: '', documentSettings: { accent_color: '#2563eb', footer_text: 'Thank you for choosing our business.', logo_url: '', show_business_phone: true, show_business_email: true } },
   customers: [], quotations: [], invoices: [], payments: [], projects: [], expenses: []
 });
 
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && typeof saved === 'object') return { ...emptyState(), ...saved, business: { ...emptyState().business, ...(saved.business || {}) } };
+    if (saved && typeof saved === 'object') return { ...emptyState(), ...saved, business: { ...emptyState().business, ...(saved.business || {}), documentSettings: { ...emptyState().business.documentSettings, ...((saved.business || {}).documentSettings || {}) } } };
   } catch (error) {
     console.warn('FundiFlow could not read saved workspace data.', error);
   }
@@ -441,7 +441,8 @@ function renderList(type) {
      <button class="btn btn-secondary btn-small" data-action="portal:${item.id}">Customer link</button>`
   : '';
 
-const actions = `${editAction}${sendAction}${revokeAction}${statusAction}${portfolioAction}${paymentAction}`;
+const documentActions = ['quotations','invoices'].includes(type) ? `<button class="btn btn-secondary btn-small" data-action="pdf-document:${type}:${escapeHTML(item.id)}">PDF</button><button class="btn btn-secondary btn-small" data-action="email-document:${type}:${escapeHTML(item.id)}">Email PDF</button>` : '';
+    const actions = `${editAction}${sendAction}${revokeAction}${documentActions}${statusAction}${portfolioAction}${paymentAction}`;
     const deleteAction = type === 'quotations' && item.status !== 'Draft'
   ? '<span class="quote-locked-tag" title="This interface hides deletion for non-Draft quotations. Backend enforcement is not verified.">Interface locked · backend unverified</span>'
       : `<button class="text-link" data-action="delete:${type}:${item.id}" aria-label="Delete ${escapeHTML(config.singular)}">Delete</button>`;
@@ -881,12 +882,24 @@ function renderSettings() {
     const customer = invoice ? customerName(invoice.customerId) : 'Customer';
     return `<tr><td>${escapeHTML(invoice?.number || 'Invoice')}</td><td>${escapeHTML(customer)}</td><td>${money(payment.amount)}</td><td>${escapeHTML(payment.reference || '—')}</td><td><button class="btn btn-primary btn-small" data-action="verify-invoice-payment:${escapeHTML(payment.id)}">Verify received</button></td></tr>`;
   }).join('') : '<tr><td colspan="5" class="empty-row">No customer payments awaiting verification.</td></tr>';
-  return `${heading('Settings', 'Set the business details used across your workspace.')}
+  const doc = state.business.documentSettings || {};
+  return `${heading('Settings', 'Set the business details and document identity used across your workspace.')}
     <div class="settings-grid"><section class="content-card settings-section"><h2>Business profile</h2><p>Your M-Pesa number is shown to customers in their invoices. Keep it up to date.</p><form id="settingsForm"><div class="form-grid"><div class="field"><label for="businessName">Business name</label><input id="businessName" name="name" maxlength="100" value="${escapeHTML(state.business.name)}" required></div><div class="field"><label for="currency">Currency</label><select id="currency" name="currency">${currencies}</select></div><div class="field"><label for="businessPhone">M-Pesa number for customer payments</label><input id="businessPhone" name="phone" type="tel" inputmode="tel" maxlength="20" value="${escapeHTML(state.business.phone)}" required></div><div class="field"><label for="businessEmail">Business email</label><input id="businessEmail" name="email" type="email" maxlength="120" value="${escapeHTML(state.business.email)}"></div></div><button class="btn btn-primary" type="submit">Save business details</button></form></section>
     <section class="content-card settings-section"><h2>Data and integrations</h2><p>Customer project payments are sent directly to your M-Pesa number. FundiFlow does not hold these funds.</p><button class="btn btn-secondary" data-action="export">Export workspace data</button><div class="setup-callout"><strong>Payment safety</strong>Customer-submitted transaction codes remain pending until you confirm receipt in M-Pesa and verify them below.</div></section></div>
-    <section class="content-card settings-section"><h2>Customer payments awaiting verification</h2><p>Only verify after confirming the transaction in your M-Pesa messages or statement.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>M-Pesa code</th><th>Action</th></tr></thead><tbody>${pendingRows}</tbody></table></div></section>`;
+    <section class="content-card settings-section document-settings-card"><div class="panel-header"><div><span class="eyebrow">STARTER DOCUMENT STUDIO</span><h2>Document customisation</h2><p>Brand quotation and invoice PDFs with your logo, accent colour and footer.</p></div><span class="subscription-status">STARTER+</span></div>
+      <div id="docSettingsLocked" class="setup-callout">Checking your Starter entitlement…</div>
+      <form id="docSettingsForm" hidden>
+        <div class="form-grid">
+          <div class="field full"><label for="documentLogoUrl">Business logo URL</label><input id="documentLogoUrl" name="logo_url" type="url" maxlength="500" value="${escapeHTML(doc.logo_url || '')}" placeholder="https://example.com/your-logo.png"><small class="field-hint">Use a public HTTPS image URL. Leave blank to use your business name.</small></div>
+          <div class="field"><label for="documentAccentColor">Document accent colour</label><input id="documentAccentColor" name="accent_color" type="color" value="${escapeHTML(doc.accent_color || '#2563eb')}"></div>
+          <div class="field"><label for="documentFooterText">Footer message</label><input id="documentFooterText" name="footer_text" maxlength="160" value="${escapeHTML(doc.footer_text || 'Thank you for choosing our business.')}"></div>
+        </div>
+        <div class="document-setting-toggles"><label><input type="checkbox" name="show_business_phone" ${doc.show_business_phone !== false ? 'checked' : ''}> Show business phone</label><label><input type="checkbox" name="show_business_email" ${doc.show_business_email !== false ? 'checked' : ''}> Show business email</label></div>
+        <button class="btn btn-primary" type="submit">Save document branding</button>
+      </form>
+    </section>
+    <section class="content-card settings-section"><h2>Customer payments awaiting verification</h2><p>Only verify after confirming the transaction in M-Pesa or your statement.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>M-Pesa code</th><th>Action</th></tr></thead><tbody>${pendingRows}</tbody></table></div></section>`;
 }
-
 
 function renderDangerZone() {
   return `${heading('Danger Zone', 'Permanent and irreversible actions for your FundiFlow workspace. Take a moment to read each warning.')}
@@ -1109,6 +1122,7 @@ function renderPage(page) {
   if (page === 'subscription') refreshSubscriptionPage();
   if (page === 'team') loadTeamPage();
   if (page === 'reports') loadTierReportSections();
+  if (page === 'settings') loadDocumentSettingsAccess();
   if (page === 'portfolio') loadPortfolio();
 }
 
