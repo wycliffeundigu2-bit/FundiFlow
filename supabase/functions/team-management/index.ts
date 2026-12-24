@@ -230,12 +230,13 @@ Deno.serve(async (req: Request) => {
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ error: "This email already belongs to a team member or has a pending invitation." }, 409);
 
-      const { data: invite, error: sendError } = await admin.auth.admin.inviteUserByEmail(email, {
-        data: { full_name: fullName, fundiflow_team_invitation: true }
+      const { data: invite, error: sendError } = await admin.auth.admin.generateLink({
+        type: "invite",
+        email
       });
-      if (sendError || !invite.user) {
-        console.error("Team invitation email failed:", sendError);
-        return json({ error: sendError?.message || "Could not send the invitation email." }, 400);
+      if (sendError || !invite?.user || !invite?.properties?.action_link) {
+        console.error("Team invitation link generation failed:", sendError);
+        return json({ error: sendError?.message || "Could not generate the secure invitation link." }, 400);
       }
 
       const { data: saved, error: saveError } = await admin.from("business_members").insert({
@@ -253,7 +254,7 @@ Deno.serve(async (req: Request) => {
         console.error("Team invitation record failed:", saveError);
         return json({ error: "Invitation email was sent, but the team record could not be saved. Contact support before sending another invite." }, 500);
       }
-      return json({ success: true, member: saved, message: "Invitation sent. The staff member must accept the email invitation before accessing this workspace." });
+      return json({ success: true, member: saved, invite_link: invite.properties.action_link, message: "Secure invitation link created. Send it to the member through WhatsApp." });
     }
 
     if (action === "update_member") {
