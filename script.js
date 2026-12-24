@@ -2245,30 +2245,6 @@ content.addEventListener('input', event => {
 });
 
 content.addEventListener('submit', async event => {
-  if (event.target.id === 'portfolioEditForm') {
-    event.preventDefault();
-    const form = event.target;
-    const values = new FormData(form);
-    const button = form.querySelector('[type="submit"]');
-    button.disabled = true;
-    try {
-      const { error } = await window.supabaseClient.from('portfolio_items').update({
-        title: String(values.get('title') || '').trim(),
-        category: String(values.get('category') || '').trim(),
-        description: String(values.get('description') || '').trim() || null,
-        published: values.get('published') === 'on',
-        updated_at: new Date().toISOString()
-      }).eq('id', form.dataset.id).eq('business_id', window.fundiFlowBusinessId);
-      if (error) throw error;
-      modalRoot.innerHTML = '';
-      await loadPortfolio();
-      showToast('Portfolio details updated.');
-    } catch (error) {
-      showToast(error.message || 'Could not update portfolio details.');
-      button.disabled = false;
-    }
-    return;
-  }
   if (event.target.id === 'portfolioPostForm') {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
@@ -2301,6 +2277,31 @@ content.addEventListener('submit', async event => {
 
 
 modalRoot.addEventListener('submit', async event => {
+  if (event.target.id === 'portfolioEditForm') {
+    event.preventDefault();
+    if (!event.target.reportValidity()) return;
+    const form = event.target;
+    const values = new FormData(form);
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const { error } = await window.supabaseClient.from('portfolio_items').update({
+        title: String(values.get('title') || '').trim(),
+        category: String(values.get('category') || '').trim(),
+        description: String(values.get('description') || '').trim() || null,
+        published: values.get('published') === 'on',
+        updated_at: new Date().toISOString()
+      }).eq('id', form.dataset.id).eq('business_id', window.fundiFlowBusinessId);
+      if (error) throw error;
+      modalRoot.innerHTML = '';
+      await loadPortfolio();
+      showToast('Portfolio details updated.');
+    } catch (error) {
+      showToast(error.message || 'Could not update portfolio details.');
+      button.disabled = false;
+    }
+    return;
+  }
   if (event.target.id === 'subscriptionCheckoutForm') {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
