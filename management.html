@@ -97,6 +97,25 @@
 
       <section class="panel">
         <div class="panel-heading">
+          <div><span class="section-kicker">INVOICE INTELLIGENCE</span><h2>Customer invoice performance</h2><p>Issued invoices across all FundiFlow businesses. Draft and cancelled invoices are excluded.</p></div>
+          <span class="chart-tag">LIVE FINANCIALS</span>
+        </div>
+        <div class="metrics report-metrics">
+          <article class="metric-card metric-blue"><div class="metric-top"><span>Invoiced</span><span class="metric-icon">KES</span></div><strong id="invoiceTotal">KES —</strong><small>Total issued invoice value</small></article>
+          <article class="metric-card metric-green"><div class="metric-top"><span>Paid</span><span class="metric-icon">✓</span></div><strong id="invoicePaid">KES —</strong><small id="paidInvoiceCount">— paid invoices</small></article>
+          <article class="metric-card metric-amber"><div class="metric-top"><span>Outstanding</span><span class="metric-icon">◷</span></div><strong id="invoiceOutstanding">KES —</strong><small id="outstandingInvoiceCount">— invoices outstanding</small></article>
+          <article class="metric-card metric-violet"><div class="metric-top"><span>Issued invoices</span><span class="metric-icon">▤</span></div><strong id="invoiceCount">—</strong><small>Excludes drafts and cancellations</small></article>
+        </div>
+        <div id="invoiceReportTable" class="table-wrap"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading"><div><span class="section-kicker">ADMINISTRATIVE HISTORY</span><h2>Founder audit trail</h2><p>Recent founder actions with recorded reasons.</p></div><span class="chart-tag">AUDIT LOG</span></div>
+        <div id="auditLogTable" class="table-wrap"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
           <div><span class="section-kicker">PLATFORM DIRECTORY</span><h2>Business accounts</h2><p>Latest 100 registered businesses.</p></div>
           <span class="chart-tag">ACCOUNT CONTROL</span>
         </div>
@@ -122,6 +141,15 @@
       <span class="section-kicker">FOUNDER ACTION</span>
       <h2 id="modalTitle">Confirm action</h2>
       <p id="modalDescription"></p>
+      <div id="modalPlanField" hidden>
+        <label for="modalPlan">New subscription plan</label>
+        <select id="modalPlan">
+          <option value="Free">Free — KES 0</option>
+          <option value="Starter">Starter — KES 100/month</option>
+          <option value="Growth">Growth — KES 300/month</option>
+          <option value="Business">Business — KES 700/month</option>
+        </select>
+      </div>
       <label id="modalReasonLabel" for="modalReason">Reason</label>
       <textarea id="modalReason" rows="4" maxlength="1000" placeholder="Enter a reason for this action…"></textarea>
       <div id="modalError" class="modal-error" hidden></div>
