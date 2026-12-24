@@ -19,6 +19,7 @@ let state = loadState();
 let toastTimer;
 let activeQuoteSendTrigger = null;
 let activeQuoteSendContext = null;
+let pendingConfirmationAction = null;
 let subscriptionStatusPolls = 0;
 let subscriptionStatusTimer = null;
 const content = document.getElementById('pageContent');
@@ -880,6 +881,24 @@ function openModal(title, description, fields, submitLabel, formType, extra = {}
   modalRoot.querySelector('input, select, textarea')?.focus();
 }
 
+function openConfirmationDialog(title, description, confirmLabel, onConfirm, danger = false) {
+  pendingConfirmationAction = onConfirm;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop">
+      <section class="modal confirmation-modal" role="dialog" aria-modal="true" aria-labelledby="confirmationTitle">
+        <div class="modal-head">
+          <div><h2 id="confirmationTitle">${escapeHTML(title)}</h2><p>${escapeHTML(description)}</p></div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Close">×</button>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" type="button" data-close-modal>Cancel</button>
+          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-confirm-action>${escapeHTML(confirmLabel)}</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+
 function newRecord(type) {
   const customerOptions = selectChoices(state.customers, 'Choose a customer');
   const projectOptions = selectChoices(state.projects, 'No project');
@@ -1711,7 +1730,7 @@ async function handleStatusUpdate(form) {
   }
 }
 
-async function deleteRecord(type, id) {
+async function deleteRecord(type, id, confirmed = false) {
   const record = state[type]?.find(item => item.id === id);
 
   if (type === 'quotations' && record && record.status !== 'Draft') {
@@ -1719,9 +1738,17 @@ async function deleteRecord(type, id) {
     return;
   }
 
-  if (!record || !window.confirm(
-    `Delete this ${configs[type].singular}? This cannot be undone.`
-  )) return;
+  if (!record) return;
+  if (!confirmed) {
+    openConfirmationDialog(
+      `Delete ${configs[type].singular}?`,
+      'This action cannot be undone. The record will be removed from this business workspace.',
+      'Delete',
+      () => deleteRecord(type, id, true),
+      true
+    );
+    return;
+  }
 
   try {
     if (type === 'customers') {
@@ -1772,10 +1799,17 @@ async function deleteRecord(type, id) {
   }
 }
 
-async function revokeQuotationLinks(quotationId, button) {
-  if (!window.confirm(
-    'Revoke active customer links for this quotation? Customers will no longer be able to open or respond through those links.'
-  )) return;
+async function revokeQuotationLinks(quotationId, button, confirmed = false) {
+  if (!confirmed) {
+    openConfirmationDialog(
+      'Revoke customer links?',
+      'Customers will no longer be able to open or respond to this quotation using its active links.',
+      'Revoke links',
+      () => revokeQuotationLinks(quotationId, button, true),
+      true
+    );
+    return;
+  }
 
   button.disabled = true;
   try {
@@ -1895,6 +1929,25 @@ document.addEventListener('keydown', event => {
 });
 
 modalRoot.addEventListener('click', event => {
+  const confirmButton = event.target.closest('[data-confirm-action]');
+  if (confirmButton) {
+    const confirmAction = pendingConfirmationAction;
+    pendingConfirmationAction = null;
+    modalRoot.innerHTML = '';
+    if (confirmAction) {
+      try {
+        const result = confirmAction();
+        Promise.resolve(result).catch(error => {
+          console.error('Confirmed action failed:', error);
+          showToast(error.message || 'The action could not be completed.');
+        });
+      } catch (error) {
+        console.error('Confirmed action failed:', error);
+        showToast(error.message || 'The action could not be completed.');
+      }
+    }
+    return;
+  }
   if (event.target.closest('[data-copy-pochi]')) {
     navigator.clipboard?.writeText('0183486572').then(() => showToast('Pochi number copied.')).catch(() => showToast('Copy unavailable; select the number manually.'));
     return;
@@ -1920,11 +1973,15 @@ modalRoot.addEventListener('click', event => {
   if (!action || !form) return;
 
   if (action.dataset.quoteAction === 'legacy') {
-    if (!window.confirm(
-      'This will discard the itemised preview. The next form creates a separate basic single-amount quotation and does not include these item rows. Continue?'
-    )) return;
-    modalRoot.innerHTML = '';
-    openBasicQuotationForm();
+    openConfirmationDialog(
+      'Switch to a basic quotation?',
+      'This will discard the itemised preview. The basic quotation uses one amount and will not include the item rows.',
+      'Switch format',
+      () => {
+        modalRoot.innerHTML = '';
+        openBasicQuotationForm();
+      }
+    );
     return;
       } else if (action.dataset.quoteAction === 'save-draft') {
     handleQuotationDraftSave(form, action);
