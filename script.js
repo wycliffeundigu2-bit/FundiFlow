@@ -614,7 +614,41 @@ function renderReports() {
   const outstanding = state.invoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amount) - Number(invoice.paid || 0)), 0);
   return `${heading('Reports', 'A financial overview based on records synced from your cloud business account.')}
     <div class="stats-grid">${statCard('Verified payments', money(income), 'Unverified entries are excluded', '↗')}${statCard('Expenses recorded', money(expenses), 'From your expense entries', '↘')}${statCard('Recorded difference', money(income - expenses), 'Verified payments minus expenses', '▥')}${statCard('Invoice balance due', money(outstanding), 'Outstanding invoice amounts', '▧')}</div>
-    <section class="panel"><div class="panel-header"><div><h2>Workspace summary</h2><p>Use these figures as a working overview, not as tax or accounting advice.</p></div></div><p class="metric-note">${state.invoices.length} invoices · ${state.quotations.length} quotations · ${state.projects.length} projects · ${state.expenses.length} expenses. Figures reflect the records currently synced from this business account.</p></section>`;
+    <section class="panel"><div class="panel-header"><div><h2>Workspace summary</h2><p>Use these figures as a working overview, not as tax or accounting advice.</p></div></div><p class="metric-note">${state.invoices.length} invoices · ${state.quotations.length} quotations · ${state.projects.length} projects · ${state.expenses.length} expenses. Figures reflect the records currently synced from this business account.</p></section>
+    <div id="tierInsightsSection" class="tier-insights-section"><section class="content-card"><p class="subtle">Verifying your subscription features…</p></section></div>`;
+}
+
+async function loadTierReportSections() {
+  const target = document.getElementById('tierInsightsSection');
+  if (!target) return;
+  try {
+    const result = await window.FundiFlowDB.loadSubscriptionStatus();
+    const entitlement = result?.entitlements || {};
+    const growthAccess = entitlement.advanced_insights === true;
+    const businessAccess = entitlement.advanced_reports === true;
+    if (!growthAccess) {
+      target.innerHTML = `<section class="content-card tier-locked-card"><span class="eyebrow">GROWTH FEATURE</span><h2>Advanced insights</h2><p>Unlock team performance insights, collection rates and project pipeline analysis with Growth or Business.</p><button class="btn btn-secondary" type="button" data-action="go-subscription">Explore Growth</button></section>`;
+      return;
+    }
+    const verifiedCount = state.payments.filter(isVerifiedPayment).length;
+    const invoiceTotal = state.invoices.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const paidTotal = state.invoices.reduce((sum, item) => sum + Number(item.paid || 0), 0);
+    const collectionRate = invoiceTotal > 0 ? Math.min(100, Math.round((paidTotal / invoiceTotal) * 100)) : 0;
+    const activeProjects = state.projects.filter(item => !['Completed','Cancelled'].includes(String(item.status || '')));
+    const completedProjects = state.projects.filter(item => String(item.status || '').toLowerCase() === 'completed');
+    const customerBalances = new Map();
+    state.invoices.forEach(invoice => {
+      const key = invoice.customerId || 'unknown';
+      customerBalances.set(key, (customerBalances.get(key) || 0) + Math.max(0, Number(invoice.amount || 0) - Number(invoice.paid || 0)));
+    });
+    const largestBalance = [...customerBalances.entries()].sort((a,b) => b[1]-a[1])[0];
+    const largestCustomer = largestBalance ? (state.customers.find(c => c.id === largestBalance[0])?.name || 'Customer') : 'No outstanding balances';
+    const insightCards = `<div class="stats-grid">${statCard('Invoice collection rate', collectionRate + '%', 'Paid value against invoiced value', '◉')}${statCard('Verified payment entries', verifiedCount, 'Confirmed customer receipts', '✓')}${statCard('Active project pipeline', activeProjects.length, 'Projects not completed or cancelled', '▣')}${statCard('Completed projects', completedProjects.length, 'Projects marked completed', '◆')}</div><section class="content-card"><h2>Customer balance watch</h2><p>${escapeHTML(largestCustomer)} has the largest outstanding balance at <strong>${money(largestBalance?.[1] || 0)}</strong>.</p></section>`;
+    const advanced = businessAccess ? `<section class="content-card"><div class="panel-header"><div><span class="eyebrow">BUSINESS TIER</span><h2>Advanced financial report</h2><p>Current workspace performance, calculated from synced records.</p></div></div><div class="stats-grid">${statCard('Gross invoiced', money(invoiceTotal), 'All saved invoices', '▤')}${statCard('Verified income', money(state.payments.filter(isVerifiedPayment).reduce((sum,p)=>sum+Number(p.amount||0),0)), 'Verified receipts only', '↗')}${statCard('Outstanding', money(state.invoices.reduce((sum,i)=>sum+Math.max(0,Number(i.amount||0)-Number(i.paid||0)),0)), 'Unpaid invoice balances', '◷')}${statCard('Net recorded', money(state.payments.filter(isVerifiedPayment).reduce((sum,p)=>sum+Number(p.amount||0),0)-state.expenses.reduce((sum,e)=>sum+Number(e.amount||0),0)), 'Verified income less expenses', '▥')}</div></section>` : `<section class="content-card tier-locked-card"><span class="eyebrow">BUSINESS FEATURE</span><h2>Advanced reports</h2><p>Business adds expanded financial reporting and management controls.</p><button class="btn btn-secondary" type="button" data-action="go-subscription">Explore Business</button></section>`;
+    target.innerHTML = `<section class="content-card"><span class="eyebrow">GROWTH INSIGHTS</span><h2>Advanced insights</h2><p>Operational signals from your customer, payment and project records.</p>${insightCards}</section>${advanced}`;
+  } catch (error) {
+    target.innerHTML = '<section class="content-card"><p class="team-error">Subscription features could not be verified. Advanced reports remain locked until verification succeeds.</p></section>';
+  }
 }
 
 const subscriptionPlans = [
@@ -679,11 +713,15 @@ const subscriptionComparison = [
   ['Basic reports and data export', [true, true, true, true]],
   ['Cloud synchronization', [true, true, true, true]],
   ['Automated cloud backups', [false, false, false, false]],
-  ['Professional PDFs and email delivery', [false, true, true, true]],
+  ['Professional PDFs', [false, true, true, true]],
+  ['Email delivery', [false, true, true, true]],
   ['Document customisation', [false, true, true, true]],
   ['Team members, roles and collaboration', [false, false, true, true]],
-  ['Project assignments and advanced insights', [false, false, true, true]],
-  ['Expanded controls, advanced reports and priority support', [false, false, false, true]]
+  ['Team members, staff roles and collaboration', [false, false, true, true]],
+  ['Project assignments', [false, false, true, true]],
+  ['Advanced insights', [false, false, true, true]],
+  ['Expanded management controls', [false, false, false, true]],
+  ['Advanced reports and priority support', [false, false, false, true]]
 ];
 
 function renderSubscription() {
@@ -1070,6 +1108,7 @@ function renderPage(page) {
     : renderDashboard();
   if (page === 'subscription') refreshSubscriptionPage();
   if (page === 'team') loadTeamPage();
+  if (page === 'reports') loadTierReportSections();
   if (page === 'portfolio') loadPortfolio();
 }
 
