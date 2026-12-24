@@ -112,7 +112,7 @@
     event.preventDefault(); const a=$('newPassword').value,b=$('confirmPassword').value;
     if(a.length<8 || a!==b) { message('Use at least 8 characters and make sure both passwords match.'); return; }
     const button=$('savePassword'); setBusy(button,true,'Saving password…');
-    try { const {error}=await supabase.auth.updateUser({password:a}); if(error) throw error; $('passwordForm').hidden=true; await loadWorkspace(); }
+    try { const {error}=await supabase.auth.updateUser({password:a}); if(error) throw error; history.replaceState({},document.title,location.pathname); $('passwordForm').hidden=true; await loadWorkspace(); }
     catch(error) { message(error.message); }
     finally { button.disabled=false; button.textContent='Set password and continue →'; }
   });
@@ -124,17 +124,15 @@
     const {data,error}=await supabase.auth.getSession();
     if(error) { message(error.message); return; }
     session=data.session;
-    if(session) {
-      try { await loadWorkspace(); }
-      catch(error) {
-        const isInvite = new URLSearchParams(location.hash.slice(1)).get('type') === 'invite';
-        if(isInvite) { $('loginForm').hidden=true; $('passwordForm').hidden=false; $('authHeading').textContent='Create your team password'; $('authIntro').textContent='Your invitation is verified. Set a password to finish joining the workspace.'; }
-        message(error.message || 'Your team access could not be loaded.');
-      }
-    } else {
-      const params=new URLSearchParams(location.hash.slice(1));
-      if(params.get('type')==='invite') { $('loginForm').hidden=true; $('passwordForm').hidden=false; $('authHeading').textContent='Create your team password'; $('authIntro').textContent='Your invitation is ready. Set a password to continue.'; }
+    const inviteFlow = new URLSearchParams(location.search).get('flow') === 'invite' || new URLSearchParams(location.hash.slice(1)).get('type') === 'invite';
+    if(inviteFlow) {
+      $('loginForm').hidden=true; $('passwordForm').hidden=false;
+      $('authHeading').textContent='Create your team password';
+      $('authIntro').textContent='Your invitation is ready. Set a password to finish joining the workspace.';
       showAuth();
-    }
+    } else if(session) {
+      try { await loadWorkspace(); }
+      catch(error) { message(error.message || 'Your team access could not be loaded.'); showAuth(); }
+    } else { showAuth(); }
   })();
 })();
