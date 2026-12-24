@@ -481,8 +481,8 @@ function renderPortfolioCards(items) {
   grid.innerHTML = items.map(item => {
     const photos = item.image_urls || [];
     return `<article class="portfolio-work-card">
-      <div class="portfolio-work-image"><img src="${escapeHTML(photos[0] || '')}" alt="${escapeHTML(item.title)}" loading="lazy">${photos.length > 1 ? `<span class="portfolio-photo-count">＋${photos.length - 1} photos</span>` : ''}</div>
-      <div class="portfolio-work-body"><div class="portfolio-work-meta"><span>${escapeHTML(item.category)}</span><span class="portfolio-publish-state ${item.published ? 'is-published' : ''}">${item.published ? 'LIVE ON CUSTOMER LINK' : 'HIDDEN'}</span></div><h3>${escapeHTML(item.title)}</h3><p>${escapeHTML(item.description || 'No project description added.')}</p><div class="portfolio-work-actions"><button class="btn btn-secondary btn-small" data-action="portfolio-toggle:${escapeHTML(item.id)}">${item.published ? 'Unpublish' : 'Publish'}</button><button class="text-link" data-action="portfolio-delete:${escapeHTML(item.id)}">Delete post</button></div></div>
+      <div class="portfolio-work-image"><img src="${escapeHTML(photos[0] || '')}" alt="${escapeHTML(item.title)}" loading="lazy">${photos.length > 1 ? `<span class="portfolio-photo-count">${photos.length} photos</span><div class="portfolio-thumb-strip">${photos.slice(1, 5).map((url, index) => `<img src="${escapeHTML(url)}" alt="${escapeHTML(item.title)} photo ${index + 2}" loading="lazy">`).join('')}</div>` : ''}</div>
+      <div class="portfolio-work-body"><div class="portfolio-work-meta"><span>${escapeHTML(item.category)}</span><span class="portfolio-publish-state ${item.published ? 'is-published' : ''}">${item.published ? 'LIVE ON CUSTOMER LINK' : 'HIDDEN'}</span></div><h3>${escapeHTML(item.title)}</h3><p>${escapeHTML(item.description || 'No project description added.')}</p><div class="portfolio-work-actions"><button class="btn btn-secondary btn-small" data-action="portfolio-edit:${escapeHTML(item.id)}">Edit details</button><button class="btn btn-secondary btn-small" data-action="portfolio-toggle:${escapeHTML(item.id)}">${item.published ? 'Unpublish' : 'Publish'}</button><button class="text-link" data-action="portfolio-delete:${escapeHTML(item.id)}">Delete</button></div></div>
     </article>`;
   }).join('');
 }
@@ -547,6 +547,24 @@ async function publishPortfolioPost(form) {
     button.disabled = false;
     button.textContent = '＋ Publish to portfolio';
   }
+}
+
+
+function editPortfolioPost(id) {
+  const item = portfolioItems.find(post => post.id === id);
+  if (!item) return;
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal" role="dialog" aria-modal="true" aria-labelledby="portfolioEditTitle">
+    <div class="modal-head"><div><h2 id="portfolioEditTitle">Edit portfolio post</h2><p>Update the project details customers see.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Close">×</button></div>
+    <form id="portfolioEditForm" data-id="${escapeHTML(item.id)}">
+      <div class="form-grid">
+        <div class="field"><label for="portfolioEditTitleField">Project title</label><input id="portfolioEditTitleField" name="title" maxlength="120" required value="${escapeHTML(item.title)}"></div>
+        <div class="field"><label for="portfolioEditCategory">Category</label><input id="portfolioEditCategory" name="category" maxlength="60" required value="${escapeHTML(item.category)}"></div>
+        <div class="field full"><label for="portfolioEditDescription">Description</label><textarea id="portfolioEditDescription" name="description" maxlength="1200" rows="4">${escapeHTML(item.description || '')}</textarea></div>
+      </div>
+      <label class="portfolio-publish-option"><input type="checkbox" name="published" ${item.published ? 'checked' : ''}><span><strong>Published on customer links</strong><small>Turn off to hide this post without deleting it.</small></span></label>
+      <div class="modal-actions"><button class="btn btn-secondary" type="button" data-close-modal>Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div>
+    </form>
+  </section></div>`;
 }
 
 async function togglePortfolioPost(id) {
@@ -2044,6 +2062,8 @@ document.addEventListener('click', async event => {
         if (title && project && !title.value) title.value = project.title;
         document.getElementById('portfolioTitle')?.focus();
       }, 0);
+    } else if (action.startsWith('portfolio-edit:')) {
+      editPortfolioPost(action.slice('portfolio-edit:'.length));
     } else if (action.startsWith('portfolio-toggle:')) {
       try { await togglePortfolioPost(action.slice('portfolio-toggle:'.length)); }
       catch (error) { showToast(error.message || 'Could not update portfolio post.'); }
@@ -2225,6 +2245,30 @@ content.addEventListener('input', event => {
 });
 
 content.addEventListener('submit', async event => {
+  if (event.target.id === 'portfolioEditForm') {
+    event.preventDefault();
+    const form = event.target;
+    const values = new FormData(form);
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const { error } = await window.supabaseClient.from('portfolio_items').update({
+        title: String(values.get('title') || '').trim(),
+        category: String(values.get('category') || '').trim(),
+        description: String(values.get('description') || '').trim() || null,
+        published: values.get('published') === 'on',
+        updated_at: new Date().toISOString()
+      }).eq('id', form.dataset.id).eq('business_id', window.fundiFlowBusinessId);
+      if (error) throw error;
+      modalRoot.innerHTML = '';
+      await loadPortfolio();
+      showToast('Portfolio details updated.');
+    } catch (error) {
+      showToast(error.message || 'Could not update portfolio details.');
+      button.disabled = false;
+    }
+    return;
+  }
   if (event.target.id === 'portfolioPostForm') {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
