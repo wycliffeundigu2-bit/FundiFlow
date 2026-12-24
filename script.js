@@ -28,7 +28,7 @@ const toast = document.getElementById('toast');
 const currencyOptions = ['KES', 'USD', 'UGX', 'TZS'];
 const pages = {
   dashboard: 'Overview', customers: 'Customers', quotations: 'Quotations', invoices: 'Invoices',
-  projects: 'Projects', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings'
+  projects: 'Projects', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings', dangerzone: 'Danger Zone'
 };
 
 function saveState() {
@@ -672,6 +672,38 @@ function renderSettings() {
     <section class="content-card settings-section"><h2>Customer payments awaiting verification</h2><p>Only verify after confirming the transaction in your M-Pesa messages or statement.</p><div class="table-wrap"><table class="data-table"><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>M-Pesa code</th><th>Action</th></tr></thead><tbody>${pendingRows}</tbody></table></div></section>`;
 }
 
+
+function renderDangerZone() {
+  return `${heading('Danger Zone', 'Permanent and irreversible actions for your FundiFlow workspace. Take a moment to read each warning.')}
+    <div class="danger-zone-intro"><span class="danger-zone-icon">⚠</span><div><strong>Proceed with care</strong><p>These actions permanently remove information. Export your workspace before continuing if you may need a copy.</p></div></div>
+    <div class="danger-zone-grid">
+      <section class="content-card danger-card">
+        <span class="danger-label">WORKSPACE DATA</span>
+        <h2>Reset everything to zero</h2>
+        <p>Delete all customers, quotations and their items, invoices and payment records, projects, expenses, customer portal links, and feature-unlock usage/payment submissions.</p>
+        <p><strong>This keeps your login, business profile and current subscription.</strong> You can start entering records again from a clean workspace.</p>
+        <form id="dangerResetForm" class="danger-form">
+          <div class="field"><label for="resetConfirmText">Type RESET MY WORKSPACE to confirm</label><input id="resetConfirmText" name="confirmation" autocomplete="off" required></div>
+          <div class="field"><label for="resetPassword">Current account password</label><input id="resetPassword" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="btn btn-danger" type="submit">Reset all workspace data</button>
+          <p class="danger-feedback" id="resetFeedback" role="status"></p>
+        </form>
+      </section>
+      <section class="content-card danger-card danger-card-account">
+        <span class="danger-label">ACCOUNT DELETION</span>
+        <h2>Delete my account</h2>
+        <p>This permanently deletes your business workspace, subscription, customer records, financial records, portal links and your FundiFlow login account.</p>
+        <p><strong>You will not be able to sign in again.</strong> This cannot be undone. Founder administrator accounts must be handled separately.</p>
+        <form id="dangerDeleteForm" class="danger-form">
+          <div class="field"><label for="deleteConfirmText">Type DELETE MY ACCOUNT to confirm</label><input id="deleteConfirmText" name="confirmation" autocomplete="off" required></div>
+          <div class="field"><label for="deletePassword">Current account password</label><input id="deletePassword" name="password" type="password" autocomplete="current-password" required></div>
+          <button class="btn btn-danger" type="submit">Permanently delete my account</button>
+          <p class="danger-feedback" id="deleteFeedback" role="status"></p>
+        </form>
+      </section>
+    </div>`;
+}
+
 function renderPage(page) {
   if (!content) return;
   content.innerHTML = page === 'dashboard' ? renderDashboard()
@@ -679,6 +711,7 @@ function renderPage(page) {
     : page === 'reports' ? renderReports()
     : page === 'subscription' ? renderSubscription()
     : page === 'settings' ? renderSettings()
+    : page === 'dangerzone' ? renderDangerZone()
     : renderDashboard();
   if (page === 'subscription') refreshSubscriptionPage();
 }
@@ -2126,3 +2159,77 @@ window.loadCloudCustomers = async function () {
   renderPage(currentPage);
 
 };
+
+// Danger Zone actions require an exact typed phrase and a fresh password check.
+async function verifyDangerZonePassword(password) {
+  const { data: userResult, error: userError } = await window.supabaseClient.auth.getUser();
+  if (userError || !userResult?.user?.email) throw new Error('Could not verify the signed-in account. Please sign in again.');
+  const { error } = await window.supabaseClient.auth.signInWithPassword({
+    email: userResult.user.email,
+    password
+  });
+  if (error) throw new Error('The password is incorrect. No data was changed.');
+}
+
+content.addEventListener('submit', async event => {
+  if (event.target.id === 'dangerResetForm') {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button[type="submit"]');
+    const feedback = document.getElementById('resetFeedback');
+    const values = new FormData(form);
+    if (values.get('confirmation') !== 'RESET MY WORKSPACE') {
+      feedback.textContent = 'The confirmation phrase does not match. Nothing was deleted.';
+      return;
+    }
+    button.disabled = true;
+    feedback.textContent = 'Verifying your password…';
+    try {
+      await verifyDangerZonePassword(values.get('password'));
+      feedback.textContent = 'Resetting your workspace…';
+      await window.FundiFlowDB.resetMyWorkspace();
+      await window.loadCloudCustomers();
+      form.reset();
+      showToast('Workspace reset. Your business profile and subscription are intact.');
+      feedback.textContent = 'All workspace records have been reset to zero.';
+    } catch (error) {
+      feedback.textContent = error.message || 'Workspace reset failed. No further action was taken.';
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+
+  if (event.target.id === 'dangerDeleteForm') {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button[type="submit"]');
+    const feedback = document.getElementById('deleteFeedback');
+    const values = new FormData(form);
+    if (values.get('confirmation') !== 'DELETE MY ACCOUNT') {
+      feedback.textContent = 'The confirmation phrase does not match. Nothing was deleted.';
+      return;
+    }
+    button.disabled = true;
+    feedback.textContent = 'Verifying your password…';
+    try {
+      await verifyDangerZonePassword(values.get('password'));
+      feedback.textContent = 'Permanently deleting your business and login account…';
+      const { data, error } = await window.supabaseClient.functions.invoke('delete-fundi-account', { body: { confirmation: 'DELETE MY ACCOUNT' } });
+      if (error) {
+        let message = error.message || 'Account deletion failed.';
+        if (error.context && typeof error.context.json === 'function') {
+          try { const body = await error.context.clone().json(); message = body.error || message; } catch {}
+        }
+        throw new Error(message);
+      }
+      if (!data?.success) throw new Error(data?.error || 'Account deletion was not confirmed.');
+      localStorage.removeItem(STORAGE_KEY);
+      await window.supabaseClient.auth.signOut({ scope: 'local' });
+      window.location.reload();
+    } catch (error) {
+      feedback.textContent = error.message || 'Account deletion failed. Contact support if the workspace was already removed.';
+      button.disabled = false;
+    }
+  }
+});
