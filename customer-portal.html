@@ -206,11 +206,21 @@ function displayPortfolio(items) {
   const gallery = document.getElementById('customerPortfolioGallery');
   if (!section || !gallery) return;
   gallery.replaceChildren();
+
+  // Keep the public business showcase visible on full customer links.
+  // Do not silently hide it when the API returns an empty list: show a
+  // helpful empty state so the customer can tell the section exists.
+  section.hidden = false;
+  section.style.display = 'block';
+
   if (!Array.isArray(items) || !items.length) {
-    section.hidden = true;
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'This business has not published any portfolio projects yet.';
+    gallery.appendChild(empty);
     return;
   }
-  section.hidden = false;
+
   items.forEach(item => {
     const card = document.createElement('article');
     card.className = 'customer-portfolio-card';
