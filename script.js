@@ -3070,7 +3070,11 @@ window.loadCloudCustomers = async function () {
     throw new Error('Central database manager is not loaded.');
   }
 
-  if (!navigator.onLine) { setFundiSyncStatus('Offline · cached view', 'warn'); throw new Error('You are offline. Reconnect to refresh your cloud workspace.'); }\n  if (fundiCloudRefreshBusy) return;\n  fundiCloudRefreshBusy = true;\n  let records;\n  try { records = await window.FundiFlowDB.loadAll(); } finally { fundiCloudRefreshBusy = false; }
+  if (!navigator.onLine) { setFundiSyncStatus('Offline · cached view', 'warn'); throw new Error('You are offline. Reconnect to refresh your cloud workspace.'); }
+  if (fundiCloudRefreshBusy) return;
+  fundiCloudRefreshBusy = true;
+  let records;
+  try { records = await window.FundiFlowDB.loadAll(); } finally { fundiCloudRefreshBusy = false; }
 
   state.customers = records.customers || [];
   state.quotations = records.quotations || [];
@@ -3080,7 +3084,10 @@ window.loadCloudCustomers = async function () {
   state.payments = records.payments || [];
 
   saveState();
+  fundiLastSyncAt = Date.now();
+  setFundiSyncStatus('Cloud synced', 'ok');
   renderPage(currentPage);
+  startFundiRealtimeSync();
 
 };
 
