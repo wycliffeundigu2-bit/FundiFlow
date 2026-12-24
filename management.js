@@ -8,6 +8,8 @@ const modal = document.getElementById('managementModal');
 const modalTitle = document.getElementById('modalTitle');
 const modalDescription = document.getElementById('modalDescription');
 const modalReason = document.getElementById('modalReason');
+const modalPlanField = document.getElementById('modalPlanField');
+const modalPlan = document.getElementById('modalPlan');
 const modalReasonLabel = document.getElementById('modalReasonLabel');
 const modalError = document.getElementById('modalError');
 const modalConfirm = document.getElementById('modalConfirm');
@@ -222,75 +224,72 @@ function renderBusinesses(rows) {
   document.getElementById('businessAccounts').innerHTML =
     rows.length ? `
       <table>
-        <thead>
-          <tr>
-            <th>Business</th>
-            <th>Phone</th>
-            <th>Email</th>
-            <th>Registered</th>
-            <th>Status</th>
-            <th>Account actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.map(row => {
-            const suspended = row.account_status === 'suspended';
-
-            return `
-              <tr>
-                <td>${safe(row.business_name || row.id)}</td>
-                <td>${safe(row.phone || '—')}</td>
-                <td>${safe(row.email || '—')}</td>
-                <td>${safe(new Date(row.created_at).toLocaleDateString('en-KE'))}</td>
-                <td>
-                  <strong>${suspended ? 'Suspended' : 'Active'}</strong>
-                </td>
-                <td>
-                  <button
-                    class="${suspended ? 'approve' : 'reject'}"
-                    data-account-action="${suspended ? 'reactivate_business' : 'suspend_business'}"
-                    data-business-id="${safe(row.id)}">
-                    ${suspended ? 'Reactivate' : 'Suspend'}
-                  </button>
-                </td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    ` : '<p class="empty">No businesses found.</p>';
+        <thead><tr><th>Business</th><th>Phone</th><th>Email</th><th>Plan</th><th>Registered</th><th>Status</th><th>Account actions</th></tr></thead>
+        <tbody>${rows.map(row => {
+          const suspended = row.account_status === 'suspended';
+          const subscription = Array.isArray(row.business_subscriptions) ? row.business_subscriptions[0] : row.business_subscriptions;
+          const plan = subscription?.plan || 'Free';
+          const lifetime = subscription?.is_lifetime === true;
+          return `<tr>
+            <td>${safe(row.business_name || row.id)}</td>
+            <td>${safe(row.phone || '—')}</td>
+            <td>${safe(row.email || '—')}</td>
+            <td><div class="account-plan"><strong>${safe(plan)}${lifetime ? ' · Lifetime' : ''}</strong><small>${safe(subscription?.status || 'No subscription row')}</small></div></td>
+            <td>${safe(new Date(row.created_at).toLocaleDateString('en-KE'))}</td>
+            <td><strong>${suspended ? 'Suspended' : 'Active'}</strong></td>
+            <td><div class="actions">
+              <button class="${suspended ? 'approve' : 'reject'}" data-account-action="${suspended ? 'reactivate_business' : 'suspend_business'}" data-business-id="${safe(row.id)}">${suspended ? 'Reactivate' : 'Suspend'}</button>
+              ${lifetime ? '<button disabled title="Lifetime access is protected">Lifetime</button>' : `<button data-account-action="change_subscription_plan" data-business-id="${safe(row.id)}" data-current-plan="${safe(plan)}">Change plan</button>`}
+            </div></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>` : '<p class="empty">No businesses found.</p>';
 }
 
-function openAccountModal(action, businessId) {
+function renderInvoiceReport(summary = {}) {
+  document.getElementById('invoiceTotal').textContent = money(summary.total_invoiced);
+  document.getElementById('invoicePaid').textContent = money(summary.total_paid);
+  document.getElementById('invoiceOutstanding').textContent = money(summary.total_outstanding);
+  document.getElementById('invoiceCount').textContent = Number(summary.invoice_count || 0).toLocaleString('en-KE');
+  document.getElementById('paidInvoiceCount').textContent = `${Number(summary.paid_count || 0).toLocaleString('en-KE')} paid invoices`;
+  document.getElementById('outstandingInvoiceCount').textContent = `${Number(summary.outstanding_count || 0).toLocaleString('en-KE')} invoices outstanding`;
+  const rows = summary.recent_invoices || [];
+  document.getElementById('invoiceReportTable').innerHTML = rows.length ? `
+    <table><thead><tr><th>Business</th><th>Invoice</th><th>Date</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead>
+    <tbody>${rows.map(row => {
+      const amount = Number(row.amount || 0), paid = Number(row.amount_paid || 0);
+      return `<tr><td>${safe(row.business_name || '—')}</td><td><strong>${safe(row.invoice_number || row.title || row.id)}</strong></td>
+        <td>${safe(row.created_at ? new Date(row.created_at).toLocaleDateString('en-KE') : '—')}</td><td>${money(amount)}</td><td>${money(paid)}</td><td>${money(Math.max(amount-paid,0))}</td><td>${safe(row.status || '—')}</td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="empty">No issued invoices recorded yet.</p>';
+}
+
+function renderAuditLog(rows = []) {
+  document.getElementById('auditLogTable').innerHTML = rows.length ? `
+    <table><thead><tr><th>Date</th><th>Action</th><th>Business ID</th><th>Reason</th><th>Details</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td>${safe(new Date(row.created_at).toLocaleString('en-KE'))}</td>
+      <td><strong>${safe(row.action)}</strong></td><td>${safe(row.business_id || 'Platform-wide')}</td>
+      <td><div class="audit-reason">${safe(row.reason || '—')}</div></td><td><div class="audit-reason">${safe(JSON.stringify(row.details || {}))}</div></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No founder actions have been recorded yet.</p>';
+}
+
+function openAccountModal(action, businessId, currentPlan = 'Free') {
   pendingAccountAction = { action, businessId };
-
+  const changingPlan = action === 'change_subscription_plan';
   const suspending = action === 'suspend_business';
-
-  modalTitle.textContent = suspending
-    ? 'Suspend business account'
-    : 'Reactivate business account';
-
-  modalDescription.textContent = suspending
-    ? 'This will prevent the business from accessing its FundiFlow workspace. Provide a reason before continuing.'
-    : 'This will restore the business account and its workspace access. Provide a reason before continuing.';
-
-  modalReasonLabel.textContent = suspending
-    ? 'Reason for suspension'
-    : 'Reason for reactivation';
-
+  modalTitle.textContent = changingPlan ? 'Change subscription plan' : suspending ? 'Suspend business account' : 'Reactivate business account';
+  modalDescription.textContent = changingPlan
+    ? 'Apply a founder-managed plan override. Paid plans receive a one-month period. Lifetime entitlements cannot be changed here. This action is recorded in the audit trail.'
+    : suspending
+      ? 'This will prevent the business from accessing its FundiFlow workspace. Provide a reason before continuing.'
+      : 'This will restore the business account and its workspace access. Provide a reason before continuing.';
+  modalPlanField.hidden = !changingPlan;
+  modalPlan.value = currentPlan;
+  modalReasonLabel.textContent = changingPlan ? 'Reason for plan change' : suspending ? 'Reason for suspension' : 'Reason for reactivation';
   modalReason.value = '';
   modalError.hidden = true;
-
-  modalConfirm.textContent = suspending
-    ? 'Suspend account'
-    : 'Reactivate account';
-
-  modalConfirm.className = suspending
-    ? 'reject'
-    : 'primary-button';
-
+  modalConfirm.textContent = changingPlan ? 'Save plan change' : suspending ? 'Suspend account' : 'Reactivate account';
+  modalConfirm.className = suspending ? 'reject' : 'primary-button';
   modal.hidden = false;
-  modalReason.focus();
+  (changingPlan ? modalPlan : modalReason).focus();
 }
 
 function closeModal() {
@@ -323,7 +322,8 @@ async function confirmAccountAction() {
   try {
     const result = await call(action, {
       business_id: businessId,
-      reason
+      reason,
+      ...(action === 'change_subscription_plan' ? { plan: modalPlan.value } : {})
     });
 
     modal.hidden = true;
@@ -339,9 +339,11 @@ async function confirmAccountAction() {
 
     if (pendingAccountAction) {
       modalConfirm.textContent =
-        pendingAccountAction.action === 'suspend_business'
-          ? 'Suspend account'
-          : 'Reactivate account';
+        pendingAccountAction.action === 'change_subscription_plan'
+          ? 'Save plan change'
+          : pendingAccountAction.action === 'suspend_business'
+            ? 'Suspend account'
+            : 'Reactivate account';
     }
   }
 }
@@ -397,6 +399,8 @@ async function refresh() {
 
     renderAnalytics(metrics);
     renderBusinesses(data.businesses || []);
+    renderInvoiceReport(data.invoice_summary || {});
+    renderAuditLog(data.audit_log || []);
 
     document.getElementById('subscriptionPayments').innerHTML =
       paymentTable(data.subscription_payments || [], 'subscription_payment');
@@ -489,7 +493,8 @@ document.addEventListener('click', async event => {
   if (accountButton) {
     openAccountModal(
       accountButton.dataset.accountAction,
-      accountButton.dataset.businessId
+      accountButton.dataset.businessId,
+      accountButton.dataset.currentPlan || 'Free'
     );
     return;
   }
