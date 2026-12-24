@@ -550,7 +550,7 @@ if (!business) {
         });
       }
 
-      // Load only verified customer payments.
+      // Load customer payment submissions; the portal labels pending and verified records separately.
       const invoiceIds = (invoiceResult.data || []).map(
         (invoice) => invoice.id
       );
