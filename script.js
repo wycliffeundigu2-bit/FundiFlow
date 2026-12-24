@@ -86,6 +86,18 @@ let teamWorkspaceError = '';
 
 function setPage(page) {
   if (!pages[page]) return;
+  if (['subscription', 'dangerzone'].includes(page) && window.fundiFlowRole !== 'owner') {
+    showToast('Only the business owner can access this section.');
+    return;
+  }
+  if (page === 'settings' && !['owner', 'admin'].includes(window.fundiFlowRole)) {
+    showToast('Your role cannot access business settings.');
+    return;
+  }
+  if (page === 'team' && !window.fundiFlowCanManageTeam) {
+    showToast('Only the owner or a team admin can manage the team.');
+    return;
+  }
 
   if (page === 'subscription') {
     subscriptionStatusPolls = 0;
@@ -902,7 +914,7 @@ function renderTeamPage() {
           <button class="btn btn-secondary btn-small" type="submit">Save</button>
         </form>
       </td>
-      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}</td>
+      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}<br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button></td>
     </tr>`).join('') : '<tr><td colspan="4" class="empty-row">No team members yet. Invite your first staff member above.</td></tr>';
 
   const projectOptions = teamWorkspace.projects.map(project => `<option value="${teamEsc(project.id)}">${teamEsc(project.project_name)}</option>`).join('');
@@ -910,7 +922,7 @@ function renderTeamPage() {
   const assignmentRows = teamWorkspace.assignments.map(item => {
     const project = teamWorkspace.projects.find(row => row.id === item.project_id);
     const member = teamWorkspace.members.find(row => row.id === item.member_id);
-    return `<tr><td>${teamEsc(project?.project_name || 'Project')}</td><td>${teamEsc(member?.full_name || member?.email || 'Team member')}</td><td>${teamEsc(item.notes || '—')}</td></tr>`;
+    return `<tr><td>${teamEsc(project?.project_name || 'Project')}</td><td>${teamEsc(member?.full_name || member?.email || 'Team member')}</td><td>${teamEsc(item.notes || '—')} <button class="text-link" type="button" data-team-unassign="${teamEsc(item.id)}">Unassign</button></td></tr>`;
   }).join('') || '<tr><td colspan="3" class="empty-row">No project assignments yet.</td></tr>';
   const commentRows = teamWorkspace.comments.map(comment => {
     const project = teamWorkspace.projects.find(row => row.id === comment.project_id);
@@ -2608,4 +2620,38 @@ content.addEventListener('click', event => {
   if (retry) loadTeamPage();
   const subscription = event.target.closest('[data-action="go-subscription"]');
   if (subscription) setPage('subscription');
+});
+
+content.addEventListener('click', async event => {
+  const remove = event.target.closest('[data-team-remove]');
+  if (remove) {
+    const confirmed = await requestDangerZoneConfirmation(
+      'Remove this staff member?',
+      'Their access to this business workspace will be revoked. Their personal FundiFlow login and your business records will not be deleted.',
+      'Remove access'
+    );
+    if (!confirmed) return;
+    remove.disabled = true;
+    try {
+      await teamRequest('remove_member', { member_id: remove.dataset.teamRemove });
+      showToast('Staff access removed.');
+      await loadTeamPage();
+    } catch (error) {
+      remove.disabled = false;
+      showToast(error.message || 'Could not remove staff access.');
+    }
+  }
+
+  const unassign = event.target.closest('[data-team-unassign]');
+  if (unassign) {
+    unassign.disabled = true;
+    try {
+      await teamRequest('unassign_project', { assignment_id: unassign.dataset.teamUnassign });
+      showToast('Project assignment removed.');
+      await loadTeamPage();
+    } catch (error) {
+      unassign.disabled = false;
+      showToast(error.message || 'Could not remove project assignment.');
+    }
+  }
 });
