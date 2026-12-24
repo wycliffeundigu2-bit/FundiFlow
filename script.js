@@ -3085,7 +3085,7 @@ function startFundiRealtimeSync() {
   });
   fundiRealtimeChannel = channel.subscribe(status => {
     if (status === 'SUBSCRIBED') setFundiSyncStatus('Cloud synced', 'ok');
-    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setFundiSyncStatus('Auto-sync unavailable', 'warn');
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { fundiRealtimeBusinessId = null; setFundiSyncStatus('Auto-sync unavailable', 'warn'); }
   });
   clearInterval(fundiSyncPoll);
   // Realtime is the fast path; periodic refresh is the recovery path when a
