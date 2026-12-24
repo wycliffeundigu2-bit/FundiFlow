@@ -406,6 +406,13 @@ async function load(type) {
     return invokeSubscriptionFunction('subscription-status', {});
   }
 
+  async function resetMyWorkspace() {
+    const { data, error } = await client().rpc('reset_my_fundi_workspace');
+    if (error) throw error;
+    if (!data || data.success !== true) throw new Error(data?.error || 'Workspace reset was not confirmed.');
+    return data;
+  }
+
   async function redeemFounderCode(code) {
     const { data, error } = await client().rpc('redeem_founder_code', { p_code: code });
     if (error) throw new Error(error.message || 'Promo-code redemption failed.');
@@ -489,6 +496,7 @@ async function load(type) {
     verifyCustomerInvoicePayment,
     loadSubscriptionStatus,
     redeemFounderCode,
+    resetMyWorkspace,
     createQuotationShareLink,
     recordWhatsAppOpenAttempt,
     revokeQuotationShareLinks
