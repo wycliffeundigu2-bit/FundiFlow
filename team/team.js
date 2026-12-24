@@ -63,6 +63,14 @@
       ['Visible projects',projects.length,'accent'],['In progress',active,''],['Team updates',comments.length,'']
     ].map(([label,value,cls])=>'<div class="stat"><small>'+label+'</small><strong class="'+cls+'">'+value+'</strong></div>').join('');
     $('projectGrid').innerHTML = projects.length ? projects.map(projectCard).join('') : '<div class="empty">No projects are assigned to you yet. Your business manager can assign work here.</div>';
+    const requestedProjectId = new URLSearchParams(location.search).get('project');
+    if (requestedProjectId) {
+      const requestedCard = document.getElementById('project-' + requestedProjectId);
+      if (requestedCard) {
+        requestedCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        requestedCard.classList.add('project-focus');
+      }
+    }
     $('updatesList').innerHTML = comments.length ? comments.slice(0,30).map(c=>'<article class="update-item"><strong>'+escapeHtml(projectName(c.project_id))+'</strong><p>'+escapeHtml(c.message)+'</p><small>'+dateText(c.created_at)+'</small></article>').join('') : '<div class="empty">No project updates yet. Updates from your team will appear here.</div>';
     $('updateProject').innerHTML = '<option value="">Choose a project</option>'+projects.map(p=>'<option value="'+escapeHtml(p.id)+'">'+escapeHtml(p.project_name)+'</option>').join('');
     const canComment = ['owner','admin','manager','technician'].includes(role);
@@ -77,7 +85,7 @@
     const canChange = ['owner','admin','manager','technician'].includes(member.role);
     const options = ['Pending','In Progress','On Hold','Completed'];
     const control = canChange ? '<div class="project-actions"><select aria-label="Project status" id="status-'+escapeHtml(p.id)+'">'+options.map(s=>'<option '+(s.toLowerCase()===status.toLowerCase()?'selected':'')+'>'+s+'</option>').join('')+'</select><button class="mini-button" data-status="'+escapeHtml(p.id)+'">Update</button></div>' : '';
-    return '<article class="project-card"><div class="project-top"><h3>'+escapeHtml(p.project_name || 'Untitled project')+'</h3><span class="status '+(status.toLowerCase()==='completed'?'completed':status.toLowerCase()==='on hold'?'on-hold':'')+'">'+safe+'</span></div><div class="project-meta">Due '+dateText(p.due_date)+'</div>'+note+control+'</article>';
+    return '<article class="project-card" id="project-'+escapeHtml(p.id)+'"><div class="project-top"><h3>'+escapeHtml(p.project_name || 'Untitled project')+'</h3><span class="status '+(status.toLowerCase()==='completed'?'completed':status.toLowerCase()==='on hold'?'on-hold':'')+'">'+safe+'</span></div><div class="project-meta">Due '+dateText(p.due_date)+'</div>'+note+control+'</article>';
   }
 
   $('projectGrid').addEventListener('click', async event => {
