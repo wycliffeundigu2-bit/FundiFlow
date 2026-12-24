@@ -373,7 +373,7 @@ Deno.serve(async (req)=>{
 
         return json({
           success: true,
-          message: `${row.feature} already has this payment's permanent 30-slot unlock.`
+          message: `${row.feature} already has this payment's 30-slot unlock for the current calendar month.`
         });
       }
 
@@ -425,7 +425,7 @@ Deno.serve(async (req)=>{
 
       return json({
         success: true,
-        message: `${row.feature} permanently unlocked with 30 additional slots.`
+        message: `${row.feature} unlocked with 30 additional entries until the end of this calendar month.`
       });
     }
     return json({
