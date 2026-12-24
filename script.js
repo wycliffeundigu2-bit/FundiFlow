@@ -2004,15 +2004,24 @@ function documentHtml(type, record) {
   const contact = [settings.show_business_phone !== false ? state.business.phone : '', settings.show_business_email !== false ? state.business.email : ''].filter(Boolean).map(escapeHTML).join(' · ');
   const balance = Math.max(0, Number(record.amount || 0) - Number(record.paid || 0));
   return `<!doctype html><html><head><meta charset="utf-8"><title>${quote ? 'Quotation' : 'Invoice'} ${escapeHTML(record.number)}</title><style>
-  @page{size:A4;margin:16mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:14px;line-height:1.55}
-  .top{border-top:9px solid ${accent};padding:20px 0 24px;display:flex;justify-content:space-between;align-items:center}
-  .brand{display:flex;align-items:center;gap:14px}.logo{max-width:120px;max-height:70px;object-fit:contain}.brand h1{font-size:24px;margin:0;color:#000}.muted{color:#000;font-size:13px}.doc-title{text-align:right;color:${accent};font-size:27px;font-weight:800}
-  .meta{display:flex;justify-content:space-between;background:#f0f2f5;border-left:5px solid ${accent};padding:18px;margin:20px 0;font-size:14px;color:#000}.meta strong{display:block;margin-bottom:7px;color:#000}
-  h2{font-size:21px;margin:22px 0 10px;color:#000}h3{font-size:16px;color:#000}p{line-height:1.6;color:#000}
-  table{width:100%;border-collapse:collapse;margin-top:22px;font-size:13px}th{background:${accent};color:#fff;text-align:left;padding:12px 9px;font-size:13px;font-weight:800;border-bottom:2px solid #000}td{padding:12px 9px;border-bottom:1px solid #aeb6c2;vertical-align:top;color:#000}td small{display:block;color:#000;font-size:12px;margin-top:5px}
-  .total{margin:22px 0 0 auto;width:280px;background:#eef1f5;border-top:4px solid ${accent};padding:16px;color:#000}.total strong{font-size:21px;color:#000;display:block;margin-top:8px}.footer{border-top:2px solid ${accent};margin-top:50px;padding-top:14px;color:#000;font-size:13px}
-  @media print{body{font-size:14px}a{color:#000;text-decoration:none}}
+  @page{size:A4;margin:18mm 17mm}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  html,body{width:100%;margin:0;padding:0}
+  body{font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;font-size:15px;line-height:1.65;overflow:visible}
+  .top{width:100%;border-top:10px solid #123b66;padding:22px 4px 26px;display:flex;justify-content:space-between;align-items:center;gap:18px;break-inside:avoid}
+  .brand{display:flex;align-items:center;gap:14px;min-width:0;max-width:65%}.logo{max-width:120px;max-height:70px;object-fit:contain}.brand h1{font-size:25px;line-height:1.25;margin:0 0 5px;color:#000;overflow-wrap:anywhere}.muted{color:#000!important;font-size:14px;overflow-wrap:anywhere}.doc-title{text-align:right;color:#123b66!important;font-size:28px;line-height:1.25;font-weight:900;min-width:30%;overflow-wrap:anywhere}
+  .meta{width:100%;display:flex;justify-content:space-between;gap:22px;background:#edf1f5;border-left:6px solid #123b66;padding:18px 20px;margin:22px 0;font-size:15px;color:#000;break-inside:avoid}.meta>div{min-width:0;max-width:50%;overflow-wrap:anywhere}.meta strong{display:block;margin-bottom:7px;color:#000}
+  h2{font-size:22px;line-height:1.3;margin:24px 0 10px;color:#000;overflow-wrap:anywhere}h3{font-size:17px;line-height:1.35;color:#000}p{line-height:1.65;color:#000;overflow-wrap:anywhere;word-break:normal}
+  table{width:100%;max-width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;margin-top:22px;font-size:14px;break-inside:auto}
+  thead{display:table-header-group}tfoot{display:table-footer-group}tr{break-inside:avoid;page-break-inside:avoid}
+  th{background:#123b66!important;color:#fff!important;text-align:left;padding:13px 10px;font-size:14px;line-height:1.35;font-weight:800;border:0;border-bottom:3px solid #0a2540;overflow-wrap:break-word}
+  th:nth-child(1){width:54%}th:nth-child(2){width:10%}th:nth-child(3){width:18%}th:nth-child(4){width:18%}
+  td{padding:13px 10px;border:0;border-bottom:1px solid #8b96a5;vertical-align:top;color:#000!important;line-height:1.55;overflow-wrap:anywhere;word-break:normal}
+  td small{display:block;color:#000!important;font-size:13px;line-height:1.5;margin-top:6px;overflow-wrap:anywhere}
+  .total{margin:24px 0 0 auto;width:280px;max-width:100%;background:#edf1f5;border-top:5px solid #123b66;padding:18px;color:#000;break-inside:avoid}.total strong{font-size:23px;line-height:1.3;color:#000!important;display:block;margin-top:8px;overflow-wrap:anywhere}
+  .footer{border-top:2px solid #123b66;margin-top:42px;padding-top:16px;color:#000!important;font-size:14px;line-height:1.6;overflow-wrap:anywhere;break-inside:avoid}
+  @media print{body{font-size:15px}a{color:#000;text-decoration:none}.meta,.total,th{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}
+  @media screen{body{max-width:210mm;margin:24px auto;padding:18mm;background:#fff;box-shadow:0 2px 18px #0002}}
   </style></head><body><header class="top"><div class="brand">${logo}<div><h1>${escapeHTML(state.business.name)}</h1><div class="muted">${contact}</div></div></div><div class="doc-title">${quote ? 'QUOTATION' : 'INVOICE'}<br><small>${escapeHTML(record.number)}</small></div></header>
   <div class="meta"><div><strong>PREPARED FOR</strong>${escapeHTML(customer.name)}<br>${escapeHTML(customer.email || '')}<br>${escapeHTML(customer.phone || '')}</div><div><strong>DOCUMENT DATE</strong>${escapeHTML(dateLabel((record.createdAt || new Date().toISOString()).slice(0,10)))}<br>${quote ? 'Valid until: ' + escapeHTML(record.validUntil || 'Not specified') : 'Due date: ' + escapeHTML(record.dueDate || 'Not specified')}</div></div>
   <h2>${escapeHTML(record.title || (quote ? 'Quotation' : 'Invoice'))}</h2><p>${escapeHTML(record.description || '')}</p><table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>
