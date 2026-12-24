@@ -2003,7 +2003,7 @@ function openDocumentEmailModal(type, id) {
 }
 
 async function handleDocumentEmail(form) {
-  const button = form.querySelector('[type="submit]');
+  const button = form.querySelector('[type="submit"]');
   const feedback = form.querySelector('#documentEmailFeedback');
   button.disabled = true;
   feedback.textContent = 'Verifying Starter access and sending your PDF…';
@@ -2681,6 +2681,38 @@ content.addEventListener('submit', async event => {
   if (event.target.id === 'founderCodeForm') {
     event.preventDefault();
     await handleFounderCodeRedemption(event.target);
+    return;
+  }
+
+  if (event.target.id === 'docSettingsForm') {
+    event.preventDefault();
+    const form = event.target;
+    const values = new FormData(form);
+    const logoUrl = String(values.get('logo_url') || '').trim();
+    if (logoUrl && !/^https:\/\//i.test(logoUrl)) {
+      showToast('Logo URL must start with https://');
+      return;
+    }
+    const settings = {
+      logo_url: logoUrl,
+      accent_color: String(values.get('accent_color') || '#2563eb'),
+      footer_text: String(values.get('footer_text') || '').trim(),
+      show_business_phone: values.get('show_business_phone') === 'on',
+      show_business_email: values.get('show_business_email') === 'on'
+    };
+    try {
+      const { data, error } = await window.supabaseClient.from('businesses')
+        .update({ document_settings: settings })
+        .eq('id', window.fundiFlowBusinessId)
+        .select('document_settings').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('Document settings were not saved.');
+      state.business.documentSettings = data.document_settings || settings;
+      saveState();
+      showToast('Document branding saved.');
+    } catch (error) {
+      showToast(error.message || 'Could not save document branding.');
+    }
     return;
   }
 
