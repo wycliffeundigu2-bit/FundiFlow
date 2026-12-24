@@ -252,7 +252,7 @@ Deno.serve(async (req: Request) => {
 
       if (saveError) {
         console.error("Team invitation record failed:", saveError);
-        return json({ error: "Invitation email was sent, but the team record could not be saved. Contact support before sending another invite." }, 500);
+        return json({ error: "The secure invitation link was created, but the team record could not be saved. Contact support before generating another link." }, 500);
       }
       return json({ success: true, member: saved, invite_link: invite.properties.action_link, message: "Secure invitation link created. Send it to the member through WhatsApp." });
     }
@@ -261,14 +261,15 @@ Deno.serve(async (req: Request) => {
       if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can change roles." }, 403);
       const memberId = String(body.member_id || "");
       const role = String(body.role || "");
-      const phone = normalizeWhatsAppPhone(body.phone);
+      const hasPhoneValue = body.phone !== undefined && String(body.phone || "").trim() !== "";
+      const phone = hasPhoneValue ? normalizeWhatsAppPhone(body.phone) : "";
       if (!memberId || !["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid member and role." }, 400);
-      if (body.phone !== undefined && !phone) return json({ error: "Enter a valid WhatsApp number with country code." }, 400);
+      if (hasPhoneValue && !phone) return json({ error: "Enter a valid WhatsApp number with country code." }, 400);
       const { data: target } = await admin.from("business_members").select("user_id")
         .eq("id", memberId).eq("business_id", businessId).maybeSingle();
       if (target?.user_id === user.id) return json({ error: "You cannot change your own team role." }, 403);
       const { data: updated, error } = await admin.from("business_members")
-        .update({ role, ...(body.phone !== undefined ? { phone } : {}), updated_at: new Date().toISOString() })
+        .update({ role, ...(hasPhoneValue ? { phone } : {}), updated_at: new Date().toISOString() })
         .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
         .select("id,email,full_name,role,status").maybeSingle();
       if (error) throw error;
