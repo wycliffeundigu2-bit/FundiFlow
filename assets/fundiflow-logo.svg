@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b2b55"/><stop offset="1" stop-color="#07152f"/></linearGradient><linearGradient id="roof" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#55d6e8"/><stop offset="1" stop-color="#1683bd"/></linearGradient></defs>
+<rect x="3" y="3" width="122" height="122" rx="27" fill="url(#bg)"/>
+<path d="M20 55 63 23l45 32" fill="none" stroke="url(#roof)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M31 54v48h66V54L64 31Z" fill="#f4f8ff"/>
+<path d="M45 66h13v13H45zm25 0h13v13H70zM57 86h15v16H57z" fill="#12345c"/>
+<path d="M24 105c22 7 48 7 78-3" fill="none" stroke="#ff9d42" stroke-width="7" stroke-linecap="round"/>
+</svg>
