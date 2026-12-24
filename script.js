@@ -961,6 +961,16 @@ function renderSettings() {
       <form id="docSettingsForm" hidden>
         <div class="form-grid">
           <div class="field full"><label for="documentLogoFile">Business logo</label><input id="documentLogoFile" name="logo_file" type="file" accept="image/png,image/jpeg"><small class="field-hint">Upload a PNG or JPG logo up to 2 MB. It will appear on your quotation and invoice PDFs.</small><img id="documentLogoPreview" class="document-logo-settings-preview" src="${escapeHTML(doc.logo_url || '')}" alt="Current business logo" ${doc.logo_url ? '' : 'hidden'}><label class="document-setting-remove-logo"><input type="checkbox" name="remove_logo"> Remove current logo</label></div>
+          <div class="field full portal-watermark-setting">
+            <label for="portalWatermarkLogoFile">Customer portal watermark logo</label>
+            <input id="portalWatermarkLogoFile" name="portal_watermark_file" type="file" accept="image/png,image/jpeg">
+            <small class="field-hint">Upload a separate PNG or JPG watermark (up to 2 MB). It appears large and centred behind the customer portal content. A transparent PNG works best.</small>
+            <div class="portal-watermark-preview-wrap">
+              <img id="portalWatermarkLogoPreview" class="document-logo-settings-preview" src="${escapeHTML(doc.portal_watermark_logo_url || '')}" alt="Customer portal watermark preview" ${doc.portal_watermark_logo_url ? '' : 'hidden'}>
+              <span id="portalWatermarkPreviewEmpty" ${doc.portal_watermark_logo_url ? 'hidden' : ''}>No separate watermark uploaded. The business logo will be used as a fallback.</span>
+            </div>
+            <label class="document-setting-remove-logo"><input type="checkbox" name="remove_portal_watermark"> Remove customer portal watermark</label>
+          </div>
           <div class="field"><label for="documentAccentColor">Document accent colour</label><input id="documentAccentColor" name="accent_color" type="color" value="${escapeHTML(doc.accent_color || '#2563eb')}"></div>
           <div class="field"><label for="documentFooterText">Footer message</label><input id="documentFooterText" name="footer_text" maxlength="160" value="${escapeHTML(doc.footer_text || 'Thank you for choosing our business.')}"></div>
         </div>
@@ -2825,7 +2835,9 @@ content.addEventListener('submit', async event => {
     const form = event.target;
     const values = new FormData(form);
     const logoFile = form.elements.logo_file.files?.[0] || null;
+    const watermarkFile = form.elements.portal_watermark_file.files?.[0] || null;
     let logoUrl = values.get('remove_logo') === 'on' ? '' : String(state.business.documentSettings?.logo_url || '');
+    let portalWatermarkUrl = values.get('remove_portal_watermark') === 'on' ? '' : String(state.business.documentSettings?.portal_watermark_logo_url || '');
     if (logoFile) {
       const allowedTypes = ['image/png','image/jpeg'];
       if (!allowedTypes.includes(logoFile.type) || logoFile.size > 2 * 1024 * 1024) {
@@ -2833,8 +2845,16 @@ content.addEventListener('submit', async event => {
         return;
       }
     }
+    if (watermarkFile) {
+      const allowedTypes = ['image/png','image/jpeg'];
+      if (!allowedTypes.includes(watermarkFile.type) || watermarkFile.size > 2 * 1024 * 1024) {
+        showToast('Choose a PNG or JPG watermark no larger than 2 MB.');
+        return;
+      }
+    }
     const settings = {
       logo_url: logoUrl,
+      portal_watermark_logo_url: portalWatermarkUrl,
       accent_color: String(values.get('accent_color') || '#2563eb'),
       footer_text: String(values.get('footer_text') || '').trim(),
       show_business_phone: values.get('show_business_phone') === 'on',
@@ -2851,6 +2871,16 @@ content.addEventListener('submit', async event => {
         logoUrl = publicResult.data.publicUrl;
         settings.logo_url = logoUrl;
       }
+      if (watermarkFile) {
+        const extension = watermarkFile.type === 'image/png' ? 'png' : 'jpg';
+        const watermarkPath = `${window.fundiFlowBusinessId}/portal-watermark-${makeId()}.${extension}`;
+        const { error: watermarkUploadError } = await window.supabaseClient.storage
+          .from('fundi-document-branding').upload(watermarkPath, watermarkFile, { upsert: false, contentType: watermarkFile.type });
+        if (watermarkUploadError) throw watermarkUploadError;
+        const watermarkPublicResult = window.supabaseClient.storage.from('fundi-document-branding').getPublicUrl(watermarkPath);
+        portalWatermarkUrl = watermarkPublicResult.data.publicUrl;
+        settings.portal_watermark_logo_url = portalWatermarkUrl;
+      }
       const { data, error } = await window.supabaseClient.from('businesses')
         .update({ document_settings: settings })
         .eq('id', window.fundiFlowBusinessId)
@@ -2860,6 +2890,13 @@ content.addEventListener('submit', async event => {
       state.business.documentSettings = data.document_settings || settings;
       const logoPreview = document.getElementById('documentLogoPreview');
       if (logoPreview) { logoPreview.src = state.business.documentSettings.logo_url || ''; logoPreview.hidden = !state.business.documentSettings.logo_url; }
+      const watermarkPreview = document.getElementById('portalWatermarkLogoPreview');
+      const watermarkEmpty = document.getElementById('portalWatermarkPreviewEmpty');
+      if (watermarkPreview) {
+        watermarkPreview.src = state.business.documentSettings.portal_watermark_logo_url || '';
+        watermarkPreview.hidden = !state.business.documentSettings.portal_watermark_logo_url;
+      }
+      if (watermarkEmpty) watermarkEmpty.hidden = !!state.business.documentSettings.portal_watermark_logo_url;
       saveState();
       showToast('Document branding saved.');
     } catch (error) {
