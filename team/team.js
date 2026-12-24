@@ -108,31 +108,62 @@
     finally { button.disabled=false; button.textContent='Sign in to Team Portal →'; }
   });
 
-  $('passwordForm').addEventListener('submit', async event => {
-    event.preventDefault(); const a=$('newPassword').value,b=$('confirmPassword').value;
-    if(a.length<8 || a!==b) { message('Use at least 8 characters and make sure both passwords match.'); return; }
-    const button=$('savePassword'); setBusy(button,true,'Saving password…');
-    try { const {error}=await supabase.auth.updateUser({password:a}); if(error) throw error; history.replaceState({},document.title,location.pathname); $('passwordForm').hidden=true; await loadWorkspace(); }
-    catch(error) { message(error.message); }
-    finally { button.disabled=false; button.textContent='Set password and continue →'; }
-  });
-
   $('signOut').addEventListener('click', async () => { await supabase.auth.signOut(); session=null; business=null; member=null; showAuth(); $('loginForm').hidden=false; $('passwordForm').hidden=true; message('You have signed out.',false); });
 
-  supabase.auth.onAuthStateChange((_event,nextSession) => { session=nextSession; });
-  (async () => {
-    const {data,error}=await supabase.auth.getSession();
-    if(error) { message(error.message); return; }
-    session=data.session;
-    const inviteFlow = new URLSearchParams(location.search).get('flow') === 'invite' || new URLSearchParams(location.hash.slice(1)).get('type') === 'invite';
-    if(inviteFlow) {
-      $('loginForm').hidden=true; $('passwordForm').hidden=false;
-      $('authHeading').textContent='Create your team password';
-      $('authIntro').textContent='Your invitation is ready. Set a password to finish joining the workspace.';
+  let workspaceLoading = false;
+  let startupComplete = false;
+  let inviteMode = false;
+  async function enterWorkspace(nextSession) {
+    if (workspaceLoading || !nextSession) return;
+    workspaceLoading = true;
+    session = nextSession;
+    try {
+      await loadWorkspace();
+      history.replaceState({}, document.title, location.pathname);
+      message('');
+    } catch (error) {
       showAuth();
-    } else if(session) {
-      try { await loadWorkspace(); }
-      catch(error) { message(error.message || 'Your team access could not be loaded.'); showAuth(); }
-    } else { showAuth(); }
+      message(error.message || 'This invitation could not be verified. Ask the business owner for a fresh link.');
+    } finally {
+      workspaceLoading = false;
+    }
+  }
+
+  supabase.auth.onAuthStateChange((event, nextSession) => {
+    session = nextSession;
+    if (event === 'SIGNED_IN' && nextSession) {
+      // Supabase verifies the one-time invitation token and establishes this session.
+      // The member is then activated against the matching pending business invitation.
+      setTimeout(() => enterWorkspace(nextSession), 0);
+    }
+  });
+
+  (async () => {
+    inviteMode = new URLSearchParams(location.search).get('flow') === 'invite'
+      || new URLSearchParams(location.hash.slice(1)).get('type') === 'invite';
+    if (inviteMode) {
+      $('loginForm').hidden = true;
+      $('passwordForm').hidden = true;
+      $('authHeading').textContent = 'Opening your team workspace';
+      $('authIntro').textContent = 'Verifying your secure invitation. You will be taken straight to your projects.';
+      message('Checking your invitation…', false);
+    }
+    const { data, error } = await supabase.auth.getSession();
+    startupComplete = true;
+    if (error) { message(error.message); return; }
+    session = data.session;
+    if (session) {
+      await enterWorkspace(session);
+    } else if (inviteMode) {
+      $('loginForm').hidden = true;
+      $('passwordForm').hidden = true;
+      message('This invitation link may have expired or already been used. Ask the business owner to generate a fresh WhatsApp invitation.');
+    } else {
+      $('loginForm').hidden = false;
+      $('passwordForm').hidden = true;
+      $('authHeading').textContent = 'Welcome to your Team Portal';
+      $('authIntro').textContent = 'Sign in with your existing FundiFlow account, or open the secure invitation sent to you by WhatsApp.';
+      showAuth();
+    }
   })();
 })();
