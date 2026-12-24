@@ -122,6 +122,8 @@ if (!business) {
           customer_id: customer.id,
           token_hash: tokenHash,
           expires_at: expiresAt,
+          portal_mode: body.quotation_id ? "quotation" : "customer",
+          quotation_id: body.quotation_id || null,
         });
 
       if (insertError) {
@@ -181,6 +183,63 @@ if (!business) {
     }
 
 
+    // REVOKE PRIVATE LINKS ASSOCIATED WITH A QUOTATION.
+    if (action === "revoke_quotation_links") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader?.startsWith("Bearer ")) {
+        return json({ error: "Please sign in first." }, 401);
+      }
+
+      const userClient = createClient(url, anonKey, {
+        global: { headers: { Authorization: authHeader } },
+        auth: { persistSession: false },
+      });
+      const { data: userData, error: userError } = await userClient.auth.getUser();
+      if (userError || !userData.user) {
+        return json({ error: "Invalid login session." }, 401);
+      }
+
+      const quotationId = body.quotation_id;
+      if (!quotationId) return json({ error: "Quotation ID is required." }, 400);
+
+      const { data: business, error: businessError } = await admin
+        .from("businesses")
+        .select("id")
+        .eq("owner_id", userData.user.id)
+        .maybeSingle();
+      if (businessError || !business) {
+        return json({ error: "Business not found for the signed-in account." }, 404);
+      }
+
+      const { data: quotation, error: quotationError } = await admin
+        .from("quotations")
+        .select("id")
+        .eq("id", quotationId)
+        .eq("business_id", business.id)
+        .maybeSingle();
+      if (quotationError || !quotation) {
+        return json({ error: "Quotation not found." }, 404);
+      }
+
+      const { data: revoked, error: revokeError } = await admin
+        .from("customer_portal_links")
+        .update({ revoked_at: new Date().toISOString() })
+        .eq("business_id", business.id)
+        .eq("quotation_id", quotation.id)
+        .is("revoked_at", null)
+        .select("id");
+      if (revokeError) {
+        console.error("Quotation link revocation failed:", revokeError);
+        return json({ error: "Could not revoke the quotation link." }, 500);
+      }
+
+      return json({
+        success: true,
+        revoked_count: (revoked || []).length,
+        message: "Private quotation link revoked."
+      });
+    }
+
     // CUSTOMER SUBMITS AN M-PESA PAYMENT REFERENCE FOR AN INVOICE.
     // This creates a pending record only; it never marks the invoice paid.
     if (action === "submit_invoice_payment") {
@@ -196,11 +255,14 @@ if (!business) {
       }
       const tokenHash = await hashToken(token);
       const { data: link, error: linkError } = await admin.from("customer_portal_links")
-        .select("customer_id, business_id, expires_at, revoked_at")
+        .select("customer_id, business_id, expires_at, revoked_at, portal_mode, quotation_id")
         .eq("token_hash", tokenHash).maybeSingle();
       if (linkError || !link || link.revoked_at ||
           (link.expires_at && new Date(link.expires_at).getTime() < Date.now())) {
         return json({ error: "Customer link is invalid or expired." }, 401);
+      }
+      if (link.portal_mode === "quotation" || link.quotation_id) {
+        return json({ error: "This private link is for quotation review only." }, 403);
       }
       const { data: invoice, error: invoiceError } = await admin.from("invoices")
         .select("id, amount, amount_paid, status")
@@ -259,7 +321,7 @@ if (!business) {
 
       const { data: link, error: linkError } = await admin
         .from("customer_portal_links")
-        .select("customer_id, business_id, expires_at, revoked_at")
+        .select("customer_id, business_id, expires_at, revoked_at, portal_mode, quotation_id")
         .eq("token_hash", tokenHash)
         .maybeSingle();
 
@@ -271,6 +333,10 @@ if (!business) {
           new Date(link.expires_at).getTime() < Date.now())
       ) {
         return json({ error: "Customer link is invalid or expired." }, 401);
+      }
+
+      if (link.quotation_id && link.quotation_id !== quotation_id) {
+        return json({ error: "This private link is for a different quotation." }, 403);
       }
 
       if (
@@ -347,7 +413,7 @@ if (!business) {
 
       const { data: link, error: linkError } = await admin
         .from("customer_portal_links")
-        .select("customer_id, business_id, expires_at, revoked_at")
+        .select("customer_id, business_id, expires_at, revoked_at, portal_mode, quotation_id")
         .eq("token_hash", tokenHash)
         .maybeSingle();
 
@@ -362,12 +428,14 @@ if (!business) {
       }
 
       // Mark newly opened Sent quotations as Viewed.
-      const { error: viewedError } = await admin
+      let viewedQuery = admin
         .from("quotations")
         .update({ status: "Viewed" })
         .eq("customer_id", link.customer_id)
         .eq("business_id", link.business_id)
         .eq("status", "Sent");
+      if (link.quotation_id) viewedQuery = viewedQuery.eq("id", link.quotation_id);
+      const { error: viewedError } = await viewedQuery;
 
       if (viewedError) {
         console.error("Could not update quotation view status:", viewedError);
@@ -376,7 +444,24 @@ if (!business) {
         }, 500);
       }
 
-      // Load customer, business, quotations, invoices and projects.
+      // Quotation links are scoped to one quotation and do not expose
+      // the customer's invoices, payments or project history.
+      let quotationQuery = admin.from("quotations").select("*")
+        .eq("customer_id", link.customer_id)
+        .eq("business_id", link.business_id);
+      if (link.quotation_id) quotationQuery = quotationQuery.eq("id", link.quotation_id);
+
+      const invoiceQuery = link.portal_mode === "quotation"
+        ? Promise.resolve({ data: [], error: null })
+        : admin.from("invoices").select("*")
+            .eq("customer_id", link.customer_id)
+            .eq("business_id", link.business_id);
+      const projectQuery = link.portal_mode === "quotation"
+        ? Promise.resolve({ data: [], error: null })
+        : admin.from("projects").select("*")
+            .eq("customer_id", link.customer_id)
+            .eq("business_id", link.business_id);
+
       const [
         customerResult,
         businessResult,
@@ -388,22 +473,12 @@ if (!business) {
           .eq("id", link.customer_id)
           .eq("business_id", link.business_id)
           .single(),
-
         admin.from("businesses").select("business_name, phone")
           .eq("id", link.business_id)
           .single(),
-
-        admin.from("quotations").select("*")
-          .eq("customer_id", link.customer_id)
-          .eq("business_id", link.business_id),
-
-        admin.from("invoices").select("*")
-          .eq("customer_id", link.customer_id)
-          .eq("business_id", link.business_id),
-
-        admin.from("projects").select("*")
-          .eq("customer_id", link.customer_id)
-          .eq("business_id", link.business_id)
+        quotationQuery,
+        invoiceQuery,
+        projectQuery
       ]);
 
       if (
@@ -499,6 +574,8 @@ if (!business) {
 
       return json({
         success: true,
+        portal_mode: link.portal_mode || (link.quotation_id ? "quotation" : "customer"),
+        quotation_id: link.quotation_id || null,
         customer: customerResult.data,
         business: businessResult.data,
         quotations: quotationsWithItems,
