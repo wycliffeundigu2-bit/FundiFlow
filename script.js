@@ -890,7 +890,7 @@ function renderSettings() {
       <div id="docSettingsLocked" class="setup-callout">Checking your Starter entitlement…</div>
       <form id="docSettingsForm" hidden>
         <div class="form-grid">
-          <div class="field full"><label for="documentLogoFile">Business logo</label><input id="documentLogoFile" name="logo_file" type="file" accept="image/png,image/jpeg,image/webp"><small class="field-hint">Upload a PNG, JPG or WebP logo up to 2 MB. It will appear on your quotation and invoice PDFs.</small><img id="documentLogoPreview" class="document-logo-settings-preview" src="${escapeHTML(doc.logo_url || '')}" alt="Current business logo" ${doc.logo_url ? '' : 'hidden'}><label class="document-setting-remove-logo"><input type="checkbox" name="remove_logo"> Remove current logo</label></div>
+          <div class="field full"><label for="documentLogoFile">Business logo</label><input id="documentLogoFile" name="logo_file" type="file" accept="image/png,image/jpeg"><small class="field-hint">Upload a PNG or JPG logo up to 2 MB. It will appear on your quotation and invoice PDFs.</small><img id="documentLogoPreview" class="document-logo-settings-preview" src="${escapeHTML(doc.logo_url || '')}" alt="Current business logo" ${doc.logo_url ? '' : 'hidden'}><label class="document-setting-remove-logo"><input type="checkbox" name="remove_logo"> Remove current logo</label></div>
           <div class="field"><label for="documentAccentColor">Document accent colour</label><input id="documentAccentColor" name="accent_color" type="color" value="${escapeHTML(doc.accent_color || '#2563eb')}"></div>
           <div class="field"><label for="documentFooterText">Footer message</label><input id="documentFooterText" name="footer_text" maxlength="160" value="${escapeHTML(doc.footer_text || 'Thank you for choosing our business.')}"></div>
         </div>
@@ -2741,9 +2741,9 @@ content.addEventListener('submit', async event => {
     const logoFile = form.elements.logo_file.files?.[0] || null;
     let logoUrl = values.get('remove_logo') === 'on' ? '' : String(state.business.documentSettings?.logo_url || '');
     if (logoFile) {
-      const allowedTypes = ['image/png','image/jpeg','image/webp'];
+      const allowedTypes = ['image/png','image/jpeg'];
       if (!allowedTypes.includes(logoFile.type) || logoFile.size > 2 * 1024 * 1024) {
-        showToast('Choose a PNG, JPG or WebP logo no larger than 2 MB.');
+        showToast('Choose a PNG or JPG logo no larger than 2 MB.');
         return;
       }
     }
@@ -2756,8 +2756,8 @@ content.addEventListener('submit', async event => {
     };
     try {
       if (logoFile) {
-        const extension = logoFile.type === 'image/png' ? 'png' : logoFile.type === 'image/webp' ? 'webp' : 'jpg';
-        const logoPath = `${window.fundiFlowBusinessId}/${window.crypto.randomUUID()}.${extension}`;
+        const extension = logoFile.type === 'image/png' ? 'png' : 'jpg';
+        const logoPath = `${window.fundiFlowBusinessId}/${makeId()}.${extension}`;
         const { error: uploadError } = await window.supabaseClient.storage
           .from('fundi-document-branding').upload(logoPath, logoFile, { upsert: false, contentType: logoFile.type });
         if (uploadError) throw uploadError;
@@ -2772,6 +2772,8 @@ content.addEventListener('submit', async event => {
       if (error) throw error;
       if (!data) throw new Error('Document settings were not saved.');
       state.business.documentSettings = data.document_settings || settings;
+      const logoPreview = document.getElementById('documentLogoPreview');
+      if (logoPreview) { logoPreview.src = state.business.documentSettings.logo_url || ''; logoPreview.hidden = !state.business.documentSettings.logo_url; }
       saveState();
       showToast('Document branding saved.');
     } catch (error) {
