@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="FundiFlow Team Portal — your projects, tasks and team updates.">
+  <title>Team Portal | FundiFlow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="team.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <main class="auth-wrap" id="authView">
+    <section class="auth-card">
+      <a class="brand" href="./"><span class="brand-mark">F<span>F</span></span><span>Fundi<span>Flow</span></span></a>
+      <div class="eyebrow">TEAM WORKSPACE</div>
+      <h1 id="authHeading">Welcome to your Team Portal</h1>
+      <p class="muted" id="authIntro">Sign in with the email address your business owner invited.</p>
+      <form id="loginForm">
+        <label>Email address<input id="email" type="email" autocomplete="username" required placeholder="you@example.com"></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Your password"></label>
+        <button class="primary full" id="loginButton">Sign in to Team Portal <span>→</span></button>
+      </form>
+      <form id="passwordForm" hidden>
+        <label>Create your password<input id="newPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label>
+        <label>Confirm password<input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Repeat password"></label>
+        <button class="primary full" id="savePassword">Set password and continue <span>→</span></button>
+      </form>
+      <p class="message" id="authMessage" role="status"></p>
+      <div class="auth-foot">Secure staff access · Powered by FundiFlow</div>
+    </section>
+  </main>
+
+  <div class="portal" id="portalView" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#"><span class="brand-mark">F<span>F</span></span><span>Fundi<span>Flow</span></span></a>
+      <div class="workspace-label">TEAM WORKSPACE</div>
+      <div class="business-card"><span class="business-icon">⌂</span><div><small>BUSINESS</small><strong id="businessName">Your workspace</strong></div></div>
+      <nav><a class="nav-item active" href="#overview"><span>▦</span> Overview</a><a class="nav-item" href="#projects"><span>▣</span> My projects</a><a class="nav-item" href="#updates"><span>◷</span> Team updates</a></nav>
+      <div class="sidebar-bottom"><div class="secure-note"><span>✦</span><strong>Your workspace, your role.</strong><p>You only see the information your business has authorised.</p></div><button class="signout" id="signOut">↪ Sign out</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><div class="eyebrow">FUNDIFLOW / TEAM</div><h1 id="welcomeTitle">Good to have you here.</h1></div><div class="user-chip"><span class="avatar" id="avatar">FF</span><span><strong id="memberName">Team member</strong><small id="memberRole">Staff</small></span></div></header>
+      <section class="hero"><div><div class="eyebrow">YOUR WORKSPACE</div><h2 id="heroTitle">Make progress visible.</h2><p id="heroText">Your assigned work, project progress and team conversations in one place.</p></div><div class="hero-orb"><span>FF</span></div></section>
+      <section class="stats" id="stats"></section>
+      <section class="section" id="overview"><div class="section-heading"><div><div class="eyebrow">WORK BOARD</div><h2>Your projects</h2></div><span class="live-pill"><i></i> Live workspace</span></div><div class="project-grid" id="projectGrid"><div class="loading">Loading your projects…</div></div></section>
+      <section class="section updates-section" id="updates"><div class="section-heading"><div><div class="eyebrow">COLLABORATION</div><h2>Recent updates</h2></div></div><div class="updates-layout"><div class="updates-list" id="updatesList"><div class="loading">Loading updates…</div></div><form class="update-form" id="updateForm"><h3>Post a project update</h3><label>Project<select id="updateProject" required><option value="">Choose a project</option></select></label><label>Update<textarea id="updateMessage" rows="4" maxlength="3000" required placeholder="Share progress, a blocker or a useful note…"></textarea></label><button class="primary full" id="postUpdate">Post update <span>→</span></button><p class="muted tiny">Updates are visible to authorised members of this business.</p></form></div></section>
+      <footer>FundiFlow Team Portal <span>·</span> <span id="footerBusiness">Secure team access</span></footer>
+    </main>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../supabase-config.js"></script>
+  <script src="team.js"></script>
+</body>
+</html>
