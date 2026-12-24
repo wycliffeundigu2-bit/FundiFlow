@@ -1899,7 +1899,17 @@ modalRoot.addEventListener('click', event => {
     navigator.clipboard?.writeText('0183486572').then(() => showToast('Pochi number copied.')).catch(() => showToast('Copy unavailable; select the number manually.'));
     return;
   }
-  if (event.target.closest('[data-close-modal]')) { modalRoot.innerHTML = ''; return; }
+  // Close only when the backdrop itself or an explicit close button is clicked.
+  // The backdrop wraps the dialog, so checking closest('[data-close-modal]')
+  // would also close the form when a user clicks an input inside it.
+  if (
+    event.target.matches('.modal-backdrop') ||
+    event.target.closest('.modal-close, button[data-close-modal]')
+  ) {
+    if (modalRoot.querySelector('#quoteSendDialog')) closeQuotationSendDialog();
+    else modalRoot.innerHTML = '';
+    return;
+  }
   if (event.target.closest('[data-quote-send-confirm]')) {
     handleQuotationShareConfirm();
     return;
