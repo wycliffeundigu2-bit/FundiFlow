@@ -3007,6 +3007,60 @@ if (sideName) sideName.textContent = state.business.name || 'My business';
 setPage('dashboard');
 
 
+let fundiRealtimeChannel = null;
+let fundiSyncDebounce = null;
+let fundiSyncPoll = null;
+let fundiLastSyncAt = 0;
+let fundiCloudRefreshBusy = false;
+
+function setFundiSyncStatus(label, state = 'ok') {
+  const badge = document.getElementById('syncStatus');
+  if (!badge) return;
+  badge.textContent = label;
+  badge.dataset.state = state;
+}
+
+function queueFundiCloudRefresh() {
+  if (!navigator.onLine || !window.fundiFlowBusinessId || fundiCloudRefreshBusy) return;
+  clearTimeout(fundiSyncDebounce);
+  fundiSyncDebounce = setTimeout(async () => {
+    try { await window.loadCloudCustomers(); }
+    catch (error) { console.warn('Background cloud refresh failed:', error); setFundiSyncStatus('Sync paused', 'error'); }
+  }, 900);
+}
+
+function startFundiRealtimeSync() {
+  if (!window.supabaseClient || !window.fundiFlowBusinessId) return;
+  if (fundiRealtimeChannel) window.supabaseClient.removeChannel(fundiRealtimeChannel);
+  const businessId = window.fundiFlowBusinessId;
+  const channel = window.supabaseClient.channel('fundi-workspace-' + businessId);
+  ['customers','quotations','invoices','projects','expenses'].forEach(table => {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: 'business_id=eq.' + businessId }, queueFundiCloudRefresh);
+  });
+  fundiRealtimeChannel = channel.subscribe(status => {
+    if (status === 'SUBSCRIBED') setFundiSyncStatus('Cloud synced', 'ok');
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setFundiSyncStatus('Auto-sync unavailable', 'warn');
+  });
+  clearInterval(fundiSyncPoll);
+  // Realtime is the fast path; periodic refresh is the recovery path when a
+  // browser, network, or project publication does not deliver a change event.
+  fundiSyncPoll = setInterval(() => {
+    if (document.visibilityState === 'visible' && navigator.onLine &&
+        Date.now() - fundiLastSyncAt > 60000) queueFundiCloudRefresh();
+  }, 30000);
+}
+
+window.addEventListener('offline', () => setFundiSyncStatus('Offline · cached view', 'warn'));
+window.addEventListener('online', () => {
+  setFundiSyncStatus('Reconnecting…', 'warn');
+  queueFundiCloudRefresh();
+  startFundiRealtimeSync();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && navigator.onLine &&
+      Date.now() - fundiLastSyncAt > 60000) queueFundiCloudRefresh();
+});
+
 window.loadCloudCustomers = async function () {
   if (!window.fundiFlowBusinessId) {
     throw new Error('Business ID not found. Please sign in again.');
@@ -3016,7 +3070,7 @@ window.loadCloudCustomers = async function () {
     throw new Error('Central database manager is not loaded.');
   }
 
-  const records = await window.FundiFlowDB.loadAll();
+  if (!navigator.onLine) { setFundiSyncStatus('Offline · cached view', 'warn'); throw new Error('You are offline. Reconnect to refresh your cloud workspace.'); }\n  if (fundiCloudRefreshBusy) return;\n  fundiCloudRefreshBusy = true;\n  let records;\n  try { records = await window.FundiFlowDB.loadAll(); } finally { fundiCloudRefreshBusy = false; }
 
   state.customers = records.customers || [];
   state.quotations = records.quotations || [];
