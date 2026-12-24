@@ -131,3 +131,14 @@ TEAM INVITATION REDIRECT FIX (2026-12-25)
 - In Supabase Dashboard > Authentication > URL Configuration, set Site URL to https://fundiflow.pages.dev and add https://fundiflow.pages.dev/** to Redirect URLs (or add the exact URL https://fundiflow.pages.dev/).
 - This redirect allowlist entry is required by Supabase Auth. After adding it, create a fresh invitation and use the new link; previously generated invitation links may still point to the old destination.
 - Deployed team-management Edge Function version 8. GitHub main updated with the same source.
+
+
+## Dedicated FundiFlow Team Portal (2026-12-25)
+- Added a standalone Team Portal at /team/ (live URL: https://fundiflow.pages.dev/team/). It uses the existing Supabase project and the existing team membership, project assignment and comment records; it does not create a second authentication system or duplicate business data.
+- Team members sign in with the email address invited by the business owner. Invitation links now redirect to /team/?flow=invite so invited staff can set their password and enter the Team Portal.
+- Technicians see only their assigned projects; viewers receive read-only project visibility; managers and admins receive the operational team/project workspace. Subscription and membership checks remain enforced by the team-management Edge Function.
+- Added project status updates (Pending, In Progress, On Hold, Completed). Technicians can update only projects assigned to them; viewers cannot change status. Project comments remain role-controlled.
+- New frontend files: team/index.html, team/team.css, team/team.js.
+- Updated Edge Function: team-management version 10 (JWT verification remains enabled).
+- Supabase Auth URL Configuration must allow https://fundiflow.pages.dev/** as a redirect URL. This was already required for invitations; confirm it is saved before sending fresh invitations.
+- Cloudflare Pages should publish the new /team/ directory from the repository's main branch. Confirm the deployment in Cloudflare Pages before inviting staff. No invitation was sent and no business data was changed by this update.
