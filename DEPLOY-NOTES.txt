@@ -77,3 +77,11 @@ FREE PLAN AND FEATURE UNLOCK UPDATE
 5. Cloudflare Pages can deploy the website JavaScript from GitHub, but it does not
    automatically deploy Supabase Edge Functions unless a separate deployment workflow
    has been configured.
+
+
+Customer portal integrity updates (2026-12-24)
+- customer_portal_links now stores portal_mode ('customer' or 'quotation') and an optional quotation_id. Quotation links are scoped to that quotation and do not expose invoices, payments, or project history.
+- The customer-portal Edge Function now supports revoking quotation-specific links and rejects invoice-payment submissions made through quotation-only links.
+- Pending customer invoice payments are visible in the customer portal but are excluded from the paid total until the fundi verifies them.
+- public.payments has a unique case-insensitive index on non-empty transaction_reference values to prevent duplicate M-Pesa codes under concurrent submissions.
+- These schema changes were applied directly to the connected Supabase project. For a fresh project, apply the matching ALTER TABLE, check constraint, and unique-index SQL before deploying the customer-portal function.
