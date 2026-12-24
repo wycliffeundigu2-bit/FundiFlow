@@ -1064,7 +1064,7 @@ function renderTeamPage() {
           <button class="btn btn-secondary btn-small" type="submit">Save</button>
         </form>` : `<span class="team-status">${teamEsc(member.role)}</span><br><small>${teamEsc(member.phone || 'No WhatsApp number')}</small>`}
       </td>
-      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}${canAdminTeam ? `<br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button>` : ''}</td>
+      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}${canAdminTeam ? `<br><button class="btn btn-secondary btn-small" type="button" data-team-reinvite="${teamEsc(member.id)}">Re-invite</button><br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="4" class="empty-row">No team members yet. Invite your first staff member above.</td></tr>';
 
   const projectOptions = teamWorkspace.projects.map(project => `<option value="${teamEsc(project.id)}">${teamEsc(project.project_name)}</option>`).join('');
@@ -3123,6 +3123,30 @@ content.addEventListener('click', event => {
 });
 
 content.addEventListener('click', async event => {
+  const reinvite = event.target.closest('[data-team-reinvite]');
+  if (reinvite) {
+    const member = teamWorkspace.members.find(item => item.id === reinvite.dataset.teamReinvite);
+    if (!member) { showToast('Team member not found. Refresh the team list and try again.'); return; }
+    const phone = normalizeWhatsAppPhone(member.phone);
+    if (!phone) { showToast('Add a valid WhatsApp number to this member before re-inviting them.'); return; }
+    const whatsappTab = window.open('about:blank', '_blank');
+    reinvite.disabled = true;
+    reinvite.textContent = 'Preparing…';
+    try {
+      const result = await teamRequest('reinvite', { member_id: member.id });
+      const inviteMessage = `Hello ${member.full_name || 'there'}, here is your fresh secure link to access ${state.business.name || 'our'} team on FundiFlow. Open it to sign in directly to the Team Portal: ${result.invite_link}. This personal link can only be used once and should not be forwarded.`;
+      openPreparedWhatsApp(whatsappTab, phone, inviteMessage);
+      showToast('Fresh team access link prepared in WhatsApp.');
+    } catch (error) {
+      if (whatsappTab && !whatsappTab.closed) whatsappTab.close();
+      showToast(error.message || 'Could not re-invite this team member.');
+    } finally {
+      reinvite.disabled = false;
+      reinvite.textContent = 'Re-invite';
+    }
+    return;
+  }
+
   const remove = event.target.closest('[data-team-remove]');
   if (remove) {
     const confirmed = await requestDangerZoneConfirmation(
