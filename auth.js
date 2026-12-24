@@ -199,7 +199,9 @@ async function setBusinessDetails(business) {
   window.fundiFlowBusinessId = business.id;
   window.fundiFlowRole = business.member_role || 'owner';
   window.fundiFlowCanManageTeam = ['owner', 'admin'].includes(window.fundiFlowRole);
-  document.querySelector('[data-page="team"]')?.toggleAttribute('hidden', !window.fundiFlowCanManageTeam);
+  window.fundiFlowCanAssignProjects = ['owner', 'admin', 'manager'].includes(window.fundiFlowRole);
+  window.fundiFlowCanViewTeam = ['owner', 'admin', 'manager', 'technician', 'viewer'].includes(window.fundiFlowRole);
+  document.querySelector('[data-page="team"]')?.toggleAttribute('hidden', !window.fundiFlowCanViewTeam);
   document.querySelector('[data-page="subscription"]')?.toggleAttribute('hidden', window.fundiFlowRole !== 'owner');
   document.querySelector('[data-page="dangerzone"]')?.toggleAttribute('hidden', window.fundiFlowRole !== 'owner');
   document.querySelector('[data-page="settings"]')?.toggleAttribute('hidden', !['owner', 'admin'].includes(window.fundiFlowRole));
@@ -255,7 +257,7 @@ async function ensureBusiness(user, allowCreate = false) {
 
   // Staff accounts must resolve through an accepted team invitation; never create
   // a separate empty business for a staff member signing into an existing workspace.
-  if (!allowCreate) {
+  if (!allowCreate && !user.user_metadata?.business_name) {
     const { data: invitationResult, error: invitationError } = await supabaseClient.functions.invoke(
       'team-management', { body: { action: 'activate_invitation' } }
     );
