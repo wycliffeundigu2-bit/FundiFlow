@@ -451,16 +451,16 @@ if (!business) {
         .eq("business_id", link.business_id);
       if (link.quotation_id) quotationQuery = quotationQuery.eq("id", link.quotation_id);
 
-      const invoiceQuery = link.portal_mode === "quotation"
-        ? Promise.resolve({ data: [], error: null })
-        : admin.from("invoices").select("*")
-            .eq("customer_id", link.customer_id)
-            .eq("business_id", link.business_id);
-      const projectQuery = link.portal_mode === "quotation"
-        ? Promise.resolve({ data: [], error: null })
-        : admin.from("projects").select("*")
-            .eq("customer_id", link.customer_id)
-            .eq("business_id", link.business_id);
+      let invoiceQuery = admin.from("invoices").select("*")
+        .eq("customer_id", link.customer_id)
+        .eq("business_id", link.business_id);
+      let projectQuery = admin.from("projects").select("*")
+        .eq("customer_id", link.customer_id)
+        .eq("business_id", link.business_id);
+      if (link.portal_mode === "quotation") {
+        invoiceQuery = invoiceQuery.limit(0);
+        projectQuery = projectQuery.limit(0);
+      }
 
       const [
         customerResult,
