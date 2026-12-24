@@ -3051,6 +3051,7 @@ setPage('dashboard');
 
 
 let fundiRealtimeChannel = null;
+let fundiRealtimeBusinessId = null;
 let fundiSyncDebounce = null;
 let fundiSyncPoll = null;
 let fundiLastSyncAt = 0;
@@ -3074,8 +3075,10 @@ function queueFundiCloudRefresh() {
 
 function startFundiRealtimeSync() {
   if (!window.supabaseClient || !window.fundiFlowBusinessId) return;
-  if (fundiRealtimeChannel) window.supabaseClient.removeChannel(fundiRealtimeChannel);
   const businessId = window.fundiFlowBusinessId;
+  if (fundiRealtimeChannel && fundiRealtimeBusinessId === businessId) return;
+  if (fundiRealtimeChannel) window.supabaseClient.removeChannel(fundiRealtimeChannel);
+  fundiRealtimeBusinessId = businessId;
   const channel = window.supabaseClient.channel('fundi-workspace-' + businessId);
   ['customers','quotations','invoices','projects','expenses'].forEach(table => {
     channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: 'business_id=eq.' + businessId }, queueFundiCloudRefresh);
@@ -3093,7 +3096,7 @@ function startFundiRealtimeSync() {
   }, 30000);
 }
 
-window.addEventListener('offline', () => setFundiSyncStatus('Offline · cached view', 'warn'));
+window.addEventListener('offline', () => setFundiSyncStatus('Offline · reconnect', 'warn'));
 window.addEventListener('online', () => {
   setFundiSyncStatus('Reconnecting…', 'warn');
   queueFundiCloudRefresh();
