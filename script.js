@@ -2188,10 +2188,10 @@ content.addEventListener('submit', async event => {
       await verifyDangerZonePassword(values.get('password'));
       feedback.textContent = 'Resetting your workspace…';
       await window.FundiFlowDB.resetMyWorkspace();
-      await window.loadCloudCustomers();
-      form.reset();
       showToast('Workspace reset. Your business profile and subscription are intact.');
-      feedback.textContent = 'All workspace records have been reset to zero.';
+      await window.loadCloudCustomers();
+      const refreshedFeedback = document.getElementById('resetFeedback');
+      if (refreshedFeedback) refreshedFeedback.textContent = 'All workspace records have been reset to zero.';
     } catch (error) {
       feedback.textContent = error.message || 'Workspace reset failed. No further action was taken.';
     } finally {
