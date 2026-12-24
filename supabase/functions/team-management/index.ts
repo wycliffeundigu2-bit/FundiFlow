@@ -15,8 +15,8 @@ const normalizeWhatsAppPhone = (value: string) => {
   let digits = String(value || "").trim().replace(/[^\d+]/g, "");
   if (digits.startsWith("+")) digits = digits.slice(1);
   else if (digits.startsWith("00")) digits = digits.slice(2);
-  if (/^0[17]\d{8}$/.test(digits)) digits = \`254\${digits.slice(1)}\`;
-  else if (/^[17]\d{8}$/.test(digits)) digits = \`254\${digits}\`;
+  if (/^0[17]\d{8}$/.test(digits)) digits = `254${digits.slice(1)}`;
+  else if (/^[17]\d{8}$/.test(digits)) digits = `254${digits}`;
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
 };
 
