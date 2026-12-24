@@ -890,7 +890,7 @@ function renderSettings() {
       <div id="docSettingsLocked" class="setup-callout">Checking your Starter entitlement…</div>
       <form id="docSettingsForm" hidden>
         <div class="form-grid">
-          <div class="field full"><label for="documentLogoUrl">Business logo URL</label><input id="documentLogoUrl" name="logo_url" type="url" maxlength="500" value="${escapeHTML(doc.logo_url || '')}" placeholder="https://example.com/your-logo.png"><small class="field-hint">Use a public HTTPS image URL. Leave blank to use your business name.</small></div>
+          <div class="field full"><label for="documentLogoFile">Business logo</label><input id="documentLogoFile" name="logo_file" type="file" accept="image/png,image/jpeg,image/webp"><small class="field-hint">Upload a PNG, JPG or WebP logo up to 2 MB. It will appear on your quotation and invoice PDFs.</small><img id="documentLogoPreview" class="document-logo-settings-preview" src="${escapeHTML(doc.logo_url || '')}" alt="Current business logo" ${doc.logo_url ? '' : 'hidden'}><label class="document-setting-remove-logo"><input type="checkbox" name="remove_logo"> Remove current logo</label></div>
           <div class="field"><label for="documentAccentColor">Document accent colour</label><input id="documentAccentColor" name="accent_color" type="color" value="${escapeHTML(doc.accent_color || '#2563eb')}"></div>
           <div class="field"><label for="documentFooterText">Footer message</label><input id="documentFooterText" name="footer_text" maxlength="160" value="${escapeHTML(doc.footer_text || 'Thank you for choosing our business.')}"></div>
         </div>
@@ -2738,10 +2738,14 @@ content.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.target;
     const values = new FormData(form);
-    const logoUrl = String(values.get('logo_url') || '').trim();
-    if (logoUrl && !/^https:\/\//i.test(logoUrl)) {
-      showToast('Logo URL must start with https://');
-      return;
+    const logoFile = form.elements.logo_file.files?.[0] || null;
+    let logoUrl = values.get('remove_logo') === 'on' ? '' : String(state.business.documentSettings?.logo_url || '');
+    if (logoFile) {
+      const allowedTypes = ['image/png','image/jpeg','image/webp'];
+      if (!allowedTypes.includes(logoFile.type) || logoFile.size > 2 * 1024 * 1024) {
+        showToast('Choose a PNG, JPG or WebP logo no larger than 2 MB.');
+        return;
+      }
     }
     const settings = {
       logo_url: logoUrl,
@@ -2751,6 +2755,16 @@ content.addEventListener('submit', async event => {
       show_business_email: values.get('show_business_email') === 'on'
     };
     try {
+      if (logoFile) {
+        const extension = logoFile.type === 'image/png' ? 'png' : logoFile.type === 'image/webp' ? 'webp' : 'jpg';
+        const logoPath = `${window.fundiFlowBusinessId}/${window.crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await window.supabaseClient.storage
+          .from('fundi-document-branding').upload(logoPath, logoFile, { upsert: false, contentType: logoFile.type });
+        if (uploadError) throw uploadError;
+        const publicResult = window.supabaseClient.storage.from('fundi-document-branding').getPublicUrl(logoPath);
+        logoUrl = publicResult.data.publicUrl;
+        settings.logo_url = logoUrl;
+      }
       const { data, error } = await window.supabaseClient.from('businesses')
         .update({ document_settings: settings })
         .eq('id', window.fundiFlowBusinessId)
