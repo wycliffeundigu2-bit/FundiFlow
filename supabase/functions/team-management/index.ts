@@ -198,6 +198,31 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, member, projects, assignments, comments, plan: subscription.plan });
     }
 
+    if (action === "update_project_status") {
+      if (!isOwner && !isAdmin && !isManager && member?.role !== "technician") {
+        return json({ error: "You do not have permission to update project progress." }, 403);
+      }
+      const projectId = String(body.project_id || "");
+      const status = String(body.status || "");
+      const allowedStatuses = ["Pending", "In Progress", "On Hold", "Completed"];
+      if (!projectId || !allowedStatuses.includes(status)) return json({ error: "Choose a valid project and status." }, 400);
+      const { data: project, error: projectError } = await admin.from("projects")
+        .select("id,project_name,status,due_date").eq("id", projectId).eq("business_id", businessId).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: "Project not found." }, 404);
+      if (member?.role === "technician") {
+        const { data: assignment, error: assignmentError } = await admin.from("project_assignments")
+          .select("id").eq("business_id", businessId).eq("project_id", projectId).eq("member_id", member.id).maybeSingle();
+        if (assignmentError) throw assignmentError;
+        if (!assignment) return json({ error: "You can only update projects assigned to you." }, 403);
+      }
+      const { data: updated, error: updateError } = await admin.from("projects")
+        .update({ status }).eq("id", projectId).eq("business_id", businessId)
+        .select("id,project_name,status,due_date").single();
+      if (updateError) throw updateError;
+      return json({ success: true, project: updated });
+    }
+
     if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
 
     if (action === "dashboard") {
@@ -240,7 +265,7 @@ Deno.serve(async (req: Request) => {
         type: "invite",
         email,
         options: {
-          redirectTo: "https://fundiflow.pages.dev/"
+          redirectTo: "https://fundiflow.pages.dev/team/?flow=invite"
         }
       });
       if (sendError || !invite?.user || !invite?.properties?.action_link) {
