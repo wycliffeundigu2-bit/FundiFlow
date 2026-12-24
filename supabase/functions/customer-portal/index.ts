@@ -572,6 +572,21 @@ if (!business) {
         payments = paymentData || [];
       }
 
+      // Published portfolio work is a public-facing business showcase.
+      // It is intentionally independent of this customer's private records.
+      const { data: portfolioItems, error: portfolioError } = await admin
+        .from("portfolio_items")
+        .select("id, title, description, category, image_paths, created_at")
+        .eq("business_id", link.business_id)
+        .eq("published", true)
+        .order("display_order", { ascending: true })
+        .order("created_at", { ascending: false });
+
+      if (portfolioError) {
+        console.error("Could not load business portfolio:", portfolioError);
+        return json({ error: "Could not load the business portfolio." }, 500);
+      }
+
       return json({
         success: true,
         portal_mode: link.portal_mode || (link.quotation_id ? "quotation" : "customer"),
@@ -581,7 +596,8 @@ if (!business) {
         quotations: quotationsWithItems,
         invoices: invoiceResult.data || [],
         projects: projectResult.data || [],
-        payments
+        payments,
+        portfolio: portfolioItems || []
       });
     }
 
