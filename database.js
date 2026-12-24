@@ -223,6 +223,13 @@ async function load(type) {
 
     const records = Object.fromEntries(results);
 
+    // Technicians do not have invoice/payment visibility. Avoid requesting a
+    // protected table for roles that are not entitled to financial records.
+    if (window.fundiFlowRole === 'technician') {
+      records.payments = [];
+      return records;
+    }
+
     const { data: payments, error } = await client()
       .from('payments')
       .select('*, invoices!inner(business_id)')
