@@ -2123,12 +2123,16 @@ async function handleQuotationPdfExport(form, button) {
 
     const styleLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
       .map(link => `<link rel="stylesheet" href="${link.href}">`).join('');
+    const printAccent = documentAccent();
     const printStyles = `
       <style>
         @page { size: A4; margin: 14mm; }
         html, body { margin: 0; padding: 0; background: #fff !important; color: #172033 !important; }
         body { font-family: Arial, sans-serif; }
-        .quote-preview { width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: 0 !important; background: #fff !important; color: #172033 !important; }
+        .quote-preview { width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: 0 !important; border-top: 5px solid ${printAccent} !important; background: #fff !important; color: #172033 !important; }
+        .quote-preview-table thead th { background: ${printAccent} !important; border-color: ${printAccent} !important; color: #fff !important; }
+        .quote-preview-grand { border-top: 2px solid ${printAccent} !important; }
+        .quote-preview-custom-footer { border-top-color: ${printAccent} !important; }
         .quote-preview * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .quote-preview-header, .quote-preview-meta, .quote-preview-project, .quote-preview-table-wrap, .quote-preview-totals, .quote-preview-terms { break-inside: avoid; }
         .quote-preview-table { width: 100%; border-collapse: collapse; }
