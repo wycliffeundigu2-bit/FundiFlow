@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
 
     const { data: business, error: businessError } = await supabase
       .from("businesses")
-      .select("id")
+      .select("id,created_at")
       .eq("owner_id", authData.user.id)
       .limit(1)
       .maybeSingle();
@@ -112,6 +112,19 @@ Deno.serve(async (req) => {
       });
     }
 
+    const trialStartedAt = business.created_at ? new Date(business.created_at) : null;
+    const trialEndsAt = trialStartedAt ? new Date(trialStartedAt) : null;
+    if (trialEndsAt) trialEndsAt.setMonth(trialEndsAt.getMonth() + 10);
+    const trialActive = Boolean(trialEndsAt && Date.now() < trialEndsAt.getTime());
+    const freeTrial = {
+      started_at: trialStartedAt?.toISOString() || null,
+      ends_at: trialEndsAt?.toISOString() || null,
+      active: trialActive,
+      days_remaining: trialActive
+        ? Math.max(0, Math.ceil((trialEndsAt!.getTime() - Date.now()) / 86400000))
+        : 0,
+    };
+
     return respond({
       success: true,
       subscription: subscription || {
@@ -122,6 +135,7 @@ Deno.serve(async (req) => {
         is_lifetime: false,
         entitlement_source: "free",
       },
+      free_trial: freeTrial,
       transactions: transactions || [],
       transaction_history_warning: transactionsError
         ? "Subscription loaded, but payment history is temporarily unavailable."
