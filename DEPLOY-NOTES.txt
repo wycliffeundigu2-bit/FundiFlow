@@ -85,3 +85,13 @@ Customer portal integrity updates (2026-12-24)
 - Pending customer invoice payments are visible in the customer portal but are excluded from the paid total until the fundi verifies them.
 - public.payments has a unique case-insensitive index on non-empty transaction_reference values to prevent duplicate M-Pesa codes under concurrent submissions.
 - These schema changes were applied directly to the connected Supabase project. For a fresh project, apply the matching ALTER TABLE, check constraint, and unique-index SQL before deploying the customer-portal function.
+
+
+FOUNDER COMMAND CENTRE UPDATE (2026-12-24)
+- Founder Admin can change a non-lifetime business subscription to Free, Starter (KES 100/month), Growth (KES 300/month), or Business (KES 700/month).
+- Paid manual overrides run for one month. Every plan change requires a reason and writes an atomic platform_admin_audit_log record.
+- Lifetime entitlements are protected from manual monthly plan changes.
+- The Founder Command Centre now displays issued invoice totals, verified/recorded paid amounts, outstanding balances, recent invoices, and the recent founder audit trail.
+- Database functions admin_set_business_plan and get_platform_invoice_summary are restricted to service_role execution and validate the supplied founder admin ID.
+- Migration source: supabase/migrations/20261224233000_founder_subscription_controls_and_invoice_reporting.sql
+- The migration and platform-management Edge Function were applied/deployed to the connected Supabase project. Website UI changes are committed to GitHub; confirm Cloudflare Pages deployment before using them.
