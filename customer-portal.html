@@ -204,6 +204,7 @@ async function submitInvoicePayment(event) {
 function applyBusinessBranding(business) {
   const main = document.querySelector('.portal-main');
   if (!main) return;
+
   let watermark = main.querySelector('.portal-watermark');
   if (!watermark) {
     watermark = document.createElement('div');
@@ -212,21 +213,34 @@ function applyBusinessBranding(business) {
     const image = document.createElement('img');
     image.alt = '';
     image.loading = 'eager';
+    image.decoding = 'async';
     watermark.appendChild(image);
     main.prepend(watermark);
   }
+
+  // The business logo saved under Document settings is the portal watermark.
   const rawLogo = business?.document_settings?.logo_url;
+  const image = watermark.querySelector('img');
   if (typeof rawLogo !== 'string' || !rawLogo.trim()) {
     watermark.hidden = true;
+    image.removeAttribute('src');
     return;
   }
+
   try {
     const logo = new URL(rawLogo.trim(), window.location.origin);
     if (!['https:', 'http:'].includes(logo.protocol)) throw new Error('Unsupported logo URL');
-    watermark.querySelector('img').src = logo.href;
-    watermark.hidden = false;
+    watermark.hidden = true;
+    image.onload = () => { watermark.hidden = false; };
+    image.onerror = () => {
+      watermark.hidden = true;
+      console.warn('Business logo watermark image could not be loaded.');
+    };
+    image.src = logo.href;
+    if (image.complete && image.naturalWidth > 0) watermark.hidden = false;
   } catch (error) {
     watermark.hidden = true;
+    image.removeAttribute('src');
     console.warn('Business logo watermark could not be loaded:', error);
   }
 }
