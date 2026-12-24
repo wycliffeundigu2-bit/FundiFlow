@@ -435,9 +435,9 @@ function renderReports() {
     .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const expenses = state.expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
   const outstanding = state.invoices.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.amount) - Number(invoice.paid || 0)), 0);
-  return `${heading('Reports', 'A simple summary based on the records in this browser.')}
+  return `${heading('Reports', 'A financial overview based on records synced from your cloud business account.')}
     <div class="stats-grid">${statCard('Verified payments', money(income), 'Unverified entries are excluded', '↗')}${statCard('Expenses recorded', money(expenses), 'From your expense entries', '↘')}${statCard('Recorded difference', money(income - expenses), 'Verified payments minus expenses', '▥')}${statCard('Invoice balance due', money(outstanding), 'Outstanding invoice amounts', '▧')}</div>
-    <section class="panel"><div class="panel-header"><div><h2>Workspace summary</h2><p>Use these figures as a working overview, not as tax or accounting advice.</p></div></div><p class="metric-note">${state.invoices.length} invoices · ${state.quotations.length} quotations · ${state.projects.length} projects · ${state.expenses.length} expenses. Figures reflect entries saved on this device only.</p></section>`;
+    <section class="panel"><div class="panel-header"><div><h2>Workspace summary</h2><p>Use these figures as a working overview, not as tax or accounting advice.</p></div></div><p class="metric-note">${state.invoices.length} invoices · ${state.quotations.length} quotations · ${state.projects.length} projects · ${state.expenses.length} expenses. Figures reflect the records currently synced from this business account.</p></section>`;
 }
 
 const subscriptionPlans = [
