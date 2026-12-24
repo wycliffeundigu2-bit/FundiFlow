@@ -628,27 +628,97 @@ async function loadTierReportSections() {
     const growthAccess = entitlement.advanced_insights === true;
     const businessAccess = entitlement.advanced_reports === true;
     if (!growthAccess) {
-      target.innerHTML = `<section class="content-card tier-locked-card"><span class="eyebrow">GROWTH FEATURE</span><h2>Advanced insights</h2><p>Unlock team performance insights, collection rates and project pipeline analysis with Growth or Business.</p><button class="btn btn-secondary" type="button" data-action="go-subscription">Explore Growth</button></section>`;
+      target.innerHTML = '<section class="content-card tier-locked-card"><span class="eyebrow">GROWTH FEATURE</span><h2>Advanced insights</h2><p>Unlock team performance insights, collection rates and project pipeline analysis with Growth or Business.</p><button class="btn btn-secondary" type="button" data-action="go-subscription">Explore Growth</button></section>';
       return;
     }
-    const verifiedCount = state.payments.filter(isVerifiedPayment).length;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const verifiedPayments = state.payments.filter(isVerifiedPayment);
+    const verifiedIncome = verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const invoiceTotal = state.invoices.reduce((sum, item) => sum + Number(item.amount || 0), 0);
     const paidTotal = state.invoices.reduce((sum, item) => sum + Number(item.paid || 0), 0);
+    const outstandingTotal = state.invoices.reduce((sum, item) => sum + Math.max(0, Number(item.amount || 0) - Number(item.paid || 0)), 0);
     const collectionRate = invoiceTotal > 0 ? Math.min(100, Math.round((paidTotal / invoiceTotal) * 100)) : 0;
-    const activeProjects = state.projects.filter(item => !['Completed','Cancelled'].includes(String(item.status || '')));
+    const overdueInvoices = state.invoices.filter(item => {
+      const due = item.dueDate ? new Date(item.dueDate + 'T00:00:00') : null;
+      return due && !Number.isNaN(due.getTime()) && due < today && Number(item.amount || 0) - Number(item.paid || 0) > 0;
+    });
+    const pendingQuotes = state.quotations.filter(item => !['accepted', 'rejected', 'cancelled', 'expired'].includes(String(item.status || '').toLowerCase()));
+    const acceptedQuotes = state.quotations.filter(item => String(item.status || '').toLowerCase() === 'accepted');
+    const decidedQuotes = state.quotations.filter(item => ['accepted', 'rejected'].includes(String(item.status || '').toLowerCase()));
+    const quoteWinRate = decidedQuotes.length ? Math.round(acceptedQuotes.length / decidedQuotes.length * 100) : 0;
+    const activeProjects = state.projects.filter(item => !['completed', 'cancelled'].includes(String(item.status || '').toLowerCase()));
     const completedProjects = state.projects.filter(item => String(item.status || '').toLowerCase() === 'completed');
+    const projectCompletion = state.projects.length ? Math.round(completedProjects.length / state.projects.length * 100) : 0;
     const customerBalances = new Map();
     state.invoices.forEach(invoice => {
       const key = invoice.customerId || 'unknown';
       customerBalances.set(key, (customerBalances.get(key) || 0) + Math.max(0, Number(invoice.amount || 0) - Number(invoice.paid || 0)));
     });
-    const largestBalance = [...customerBalances.entries()].sort((a,b) => b[1]-a[1])[0];
+    const largestBalance = [...customerBalances.entries()].sort((x, y) => y[1] - x[1])[0];
     const largestCustomer = largestBalance ? (state.customers.find(c => c.id === largestBalance[0])?.name || 'Customer') : 'No outstanding balances';
-    const insightCards = `<div class="stats-grid">${statCard('Invoice collection rate', collectionRate + '%', 'Paid value against invoiced value', '◉')}${statCard('Verified payment entries', verifiedCount, 'Confirmed customer receipts', '✓')}${statCard('Active project pipeline', activeProjects.length, 'Projects not completed or cancelled', '▣')}${statCard('Completed projects', completedProjects.length, 'Projects marked completed', '◆')}</div><section class="content-card"><h2>Customer balance watch</h2><p>${escapeHTML(largestCustomer)} has the largest outstanding balance at <strong>${money(largestBalance?.[1] || 0)}</strong>.</p></section>`;
-    const advanced = businessAccess ? `<section class="content-card"><div class="panel-header"><div><span class="eyebrow">BUSINESS TIER</span><h2>Advanced financial report</h2><p>Current workspace performance, calculated from synced records.</p></div></div><div class="stats-grid">${statCard('Gross invoiced', money(invoiceTotal), 'All saved invoices', '▤')}${statCard('Verified income', money(state.payments.filter(isVerifiedPayment).reduce((sum,p)=>sum+Number(p.amount||0),0)), 'Verified receipts only', '↗')}${statCard('Outstanding', money(state.invoices.reduce((sum,i)=>sum+Math.max(0,Number(i.amount||0)-Number(i.paid||0)),0)), 'Unpaid invoice balances', '◷')}${statCard('Net recorded', money(state.payments.filter(isVerifiedPayment).reduce((sum,p)=>sum+Number(p.amount||0),0)-state.expenses.reduce((sum,e)=>sum+Number(e.amount||0),0)), 'Verified income less expenses', '▥')}</div></section>` : `<section class="content-card tier-locked-card"><span class="eyebrow">BUSINESS FEATURE</span><h2>Advanced reports</h2><p>Business adds expanded financial reporting and management controls.</p><button class="btn btn-secondary" type="button" data-action="go-subscription">Explore Business</button></section>`;
-    target.innerHTML = `<section class="content-card"><span class="eyebrow">GROWTH INSIGHTS</span><h2>Advanced insights</h2><p>Operational signals from your customer, payment and project records.</p>${insightCards}</section>${advanced}`;
+
+    const months = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const date = new Date(today.getFullYear(), today.getMonth() - offset, 1);
+      months.push({ key: date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0'), label: date.toLocaleDateString('en-KE', { month: 'short' }), total: 0 });
+    }
+    verifiedPayments.forEach(payment => {
+      const date = new Date(payment.createdAt || payment.created_at);
+      if (Number.isNaN(date.getTime())) return;
+      const key = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+      const month = months.find(item => item.key === key);
+      if (month) month.total += Number(payment.amount || 0);
+    });
+    const maxMonth = Math.max(1, ...months.map(item => item.total));
+    const revenueBars = months.map(month => {
+      const width = Math.round(month.total / maxMonth * 100);
+      return '<div class="insight-bar-row"><span>' + escapeHTML(month.label) + '</span><div class="insight-bar-track"><i style="width:' + width + '%"></i></div><strong>' + money(month.total) + '</strong></div>';
+    }).join('');
+
+    let teamInsights = '';
+    if (['owner', 'admin', 'manager'].includes(window.fundiFlowRole)) {
+      try {
+        const teamData = await teamRequest('dashboard');
+        const activeMembers = (teamData.members || []).filter(member => member.status === 'active');
+        const workload = activeMembers.map(member => ({
+          name: member.full_name || member.email,
+          count: (teamData.assignments || []).filter(item => item.member_id === member.id).length
+        })).sort((x, y) => y.count - x.count);
+        const maxWork = Math.max(1, ...workload.map(item => item.count));
+        const workloadRows = workload.map(item => {
+          const width = Math.round(item.count / maxWork * 100);
+          return '<div class="insight-bar-row"><span>' + escapeHTML(item.name) + '</span><div class="insight-bar-track"><i style="width:' + width + '%"></i></div><strong>' + item.count + '</strong></div>';
+        }).join('');
+        teamInsights = '<section class="content-card insight-detail-card"><div class="panel-header"><div><span class="eyebrow">TEAM OPERATIONS</span><h3>Assignment workload</h3><p>Current assignments by active team member.</p></div><strong>' + activeMembers.length + ' active staff</strong></div>' + (workloadRows || '<p class="empty-row">No active team members yet. Add staff in the Team workspace to track workload.</p>') + '</section>';
+      } catch (_) {
+        teamInsights = '<section class="content-card insight-detail-card"><h3>Team workload</h3><p class="metric-note">Team workload is unavailable until your Growth team workspace can be loaded.</p></section>';
+      }
+    }
+
+    const insightCards = '<div class="stats-grid">' +
+      statCard('Invoice collection rate', collectionRate + '%', money(paidTotal) + ' collected of ' + money(invoiceTotal), '◉') +
+      statCard('Verified income', money(verifiedIncome), verifiedPayments.length + ' verified payment entries', '✓') +
+      statCard('Overdue invoices', overdueInvoices.length, money(overdueInvoices.reduce((sum, item) => sum + Math.max(0, Number(item.amount || 0) - Number(item.paid || 0)), 0)) + ' overdue balance', '◷') +
+      statCard('Quotation win rate', quoteWinRate + '%', acceptedQuotes.length + ' accepted · ' + pendingQuotes.length + ' still open', '↗') +
+      statCard('Project completion', projectCompletion + '%', completedProjects.length + ' completed of ' + state.projects.length, '◆') +
+      statCard('Active project pipeline', activeProjects.length, 'Projects not completed or cancelled', '▣') + '</div>' +
+      '<div class="insight-detail-grid">' +
+      '<section class="content-card insight-detail-card"><div class="panel-header"><div><span class="eyebrow">CASHFLOW SIGNAL</span><h3>Verified collections · 6 months</h3><p>Only payments marked verified are included.</p></div></div>' + revenueBars + '</section>' +
+      '<section class="content-card insight-detail-card"><span class="eyebrow">CUSTOMER RISK</span><h3>Largest outstanding balance</h3><p class="insight-highlight">' + escapeHTML(largestCustomer) + '</p><strong class="insight-amount">' + money(largestBalance?.[1] || 0) + '</strong><p class="metric-note">' + overdueInvoices.length + ' invoices are past their due date.</p></section></div>';
+
+    const advanced = businessAccess
+      ? '<section class="content-card"><div class="panel-header"><div><span class="eyebrow">BUSINESS TIER</span><h2>Advanced reports</h2><p>Expanded financial and management reporting.</p></div></div><div class="stats-grid">' +
+        statCard('Gross invoiced', money(invoiceTotal), 'All saved invoices', '▤') +
+        statCard('Verified income', money(verifiedIncome), 'Verified receipts only', '↗') +
+        statCard('Outstanding', money(outstandingTotal), 'Unpaid invoice balances', '◷') +
+        statCard('Net recorded', money(verifiedIncome - state.expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0)), 'Verified income less expenses', '▥') +
+        '</div></section>'
+      : '';
+    target.innerHTML = '<section class="content-card"><span class="eyebrow">GROWTH INSIGHTS</span><h2>Advanced insights</h2><p>Operational and financial signals from your synced business records.</p>' + insightCards + '</section>' + teamInsights + advanced;
   } catch (error) {
-    target.innerHTML = '<section class="content-card"><p class="team-error">Subscription features could not be verified. Advanced reports remain locked until verification succeeds.</p></section>';
+    target.innerHTML = '<section class="content-card"><p class="team-error">Subscription features could not be verified. Advanced insights remain locked until verification succeeds.</p></section>';
   }
 }
 
