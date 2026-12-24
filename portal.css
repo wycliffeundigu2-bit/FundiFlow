@@ -134,3 +134,6 @@
 .customer-portfolio-card p {margin:0;color:var(--muted);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:700px){.customer-portfolio-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.customer-portfolio-section{padding:17px}}
 @media(max-width:460px){.customer-portfolio-grid{grid-template-columns:1fr}.customer-portfolio-card>img{aspect-ratio:16/10}}
+
+.customer-portfolio-thumbs {display:flex;gap:5px;padding:7px 9px 0;overflow:hidden}
+.customer-portfolio-thumbs img {width:calc((100% - 10px)/3);height:54px;flex:0 0 calc((100% - 10px)/3);border-radius:7px;object-fit:cover}
