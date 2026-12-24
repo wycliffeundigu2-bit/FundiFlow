@@ -201,6 +201,36 @@ async function submitInvoicePayment(event) {
   }
 }
 
+function applyBusinessBranding(business) {
+  const main = document.querySelector('.portal-main');
+  if (!main) return;
+  let watermark = main.querySelector('.portal-watermark');
+  if (!watermark) {
+    watermark = document.createElement('div');
+    watermark.className = 'portal-watermark';
+    watermark.setAttribute('aria-hidden', 'true');
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'eager';
+    watermark.appendChild(image);
+    main.prepend(watermark);
+  }
+  const rawLogo = business?.document_settings?.logo_url;
+  if (typeof rawLogo !== 'string' || !rawLogo.trim()) {
+    watermark.hidden = true;
+    return;
+  }
+  try {
+    const logo = new URL(rawLogo.trim(), window.location.origin);
+    if (!['https:', 'http:'].includes(logo.protocol)) throw new Error('Unsupported logo URL');
+    watermark.querySelector('img').src = logo.href;
+    watermark.hidden = false;
+  } catch (error) {
+    watermark.hidden = true;
+    console.warn('Business logo watermark could not be loaded:', error);
+  }
+}
+
 function displayPortfolio(items) {
   const section = document.getElementById('customerPortfolioSection');
   const gallery = document.getElementById('customerPortfolioGallery');
@@ -475,21 +505,89 @@ function displayInvoices(records) {
   records.forEach(invoice => {
     const article = document.createElement('article');
     article.className = 'record invoice-record';
+
+    const paid = Math.max(0, Number(invoice.amount_paid || 0));
+    const total = Math.max(0, Number(invoice.amount || 0));
+    const balance = Math.max(0, total - paid);
+    const rawStatus = invoice.status || (balance <= 0 ? 'Paid' : paid > 0 ? 'Partially Paid' : 'Pending');
+    const statusKey = String(rawStatus).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+    const top = document.createElement('div');
+    top.className = 'invoice-card-top';
+    const identity = document.createElement('div');
+    identity.className = 'invoice-identity';
+    const eyebrow = document.createElement('span');
+    eyebrow.className = 'invoice-eyebrow';
+    eyebrow.textContent = 'INVOICE';
     const heading = document.createElement('h4');
-    heading.textContent = invoice.invoice_number || 'Invoice'; article.appendChild(heading);
-    const paid = Number(invoice.amount_paid || 0);
-    const balance = Math.max(0, Number(invoice.amount || 0) - paid);
+    heading.textContent = invoice.invoice_number || 'Invoice';
+    identity.append(eyebrow, heading);
+    const status = document.createElement('span');
+    status.className = 'status invoice-status status-' + statusKey;
+    status.textContent = rawStatus;
+    top.append(identity, status);
+    article.appendChild(top);
+
+    const description = document.createElement('p');
+    description.className = 'invoice-description';
+    description.textContent = invoice.title || 'Project invoice';
+    article.appendChild(description);
+
+    const amounts = document.createElement('div');
+    amounts.className = 'invoice-amount-grid';
     [
-      'Description: ' + (invoice.title || 'Not specified'),
-      'Total: ' + money(invoice.amount),
-      'Paid: ' + money(paid),
-      'Balance: ' + money(balance),
-      'Due date: ' + (invoice.due_date || 'Not specified')
-    ].forEach(detail => { const p = document.createElement('p'); p.textContent = detail; article.appendChild(p); });
-    const status = document.createElement('span'); status.className = 'status'; status.textContent = invoice.status || (balance <= 0 ? 'Paid' : 'Pending'); article.appendChild(status);
-    if (balance > 0 && !['Draft', 'Cancelled'].includes(invoice.status) && portalBusiness?.phone) {
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'portal-pay-button'; button.textContent = 'Pay'; button.addEventListener('click', () => openInvoicePaymentModal(invoice)); article.appendChild(button);
+      ['Invoice total', money(total)],
+      ['Paid so far', money(paid)],
+      ['Outstanding', money(balance)]
+    ].forEach(([label, value], index) => {
+      const item = document.createElement('div');
+      item.className = index === 2 ? 'invoice-amount outstanding' : 'invoice-amount';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      const strong = document.createElement('strong');
+      strong.textContent = value;
+      item.append(caption, strong);
+      amounts.appendChild(item);
+    });
+    article.appendChild(amounts);
+
+    const progress = document.createElement('div');
+    progress.className = 'invoice-progress';
+    progress.setAttribute('role', 'progressbar');
+    progress.setAttribute('aria-label', 'Invoice amount paid');
+    progress.setAttribute('aria-valuemin', '0');
+    progress.setAttribute('aria-valuemax', '100');
+    const percent = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
+    progress.setAttribute('aria-valuenow', String(percent));
+    const track = document.createElement('span');
+    const fill = document.createElement('i');
+    fill.style.width = percent + '%';
+    track.appendChild(fill);
+    progress.appendChild(track);
+    const progressLabel = document.createElement('small');
+    progressLabel.textContent = percent + '% paid';
+    progress.appendChild(progressLabel);
+    article.appendChild(progress);
+
+    const footer = document.createElement('div');
+    footer.className = 'invoice-card-footer';
+    const due = document.createElement('span');
+    due.textContent = 'Due ' + (invoice.due_date || 'date not set');
+    footer.appendChild(due);
+    if (balance > 0 && !['Draft', 'Cancelled'].includes(rawStatus) && portalBusiness?.phone) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'portal-pay-button';
+      button.textContent = 'Make a payment';
+      button.addEventListener('click', () => openInvoicePaymentModal(invoice));
+      footer.appendChild(button);
+    } else if (balance <= 0) {
+      const settled = document.createElement('span');
+      settled.className = 'invoice-settled-label';
+      settled.textContent = 'Balance settled';
+      footer.appendChild(settled);
     }
+    article.appendChild(footer);
     container.appendChild(article);
   });
 }
@@ -700,6 +798,7 @@ async function loadCustomerPortal() {
     }
 
     portalBusiness = data.business || null;
+    applyBusinessBranding(portalBusiness);
     const quotations = data.quotations || [];
     const invoices = data.invoices || [];
     const projects = data.projects || [];
