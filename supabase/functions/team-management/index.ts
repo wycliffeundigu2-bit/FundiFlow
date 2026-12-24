@@ -133,8 +133,6 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, comment });
     }
 
-    if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
-
     const { data: subscription, error: subscriptionError } = await admin
       .from("business_subscriptions")
       .select("plan,status,is_lifetime,current_period_end")
@@ -146,6 +144,45 @@ Deno.serve(async (req: Request) => {
     if (!planActive || !["Growth", "Business"].includes(subscription?.plan || "")) {
       return json({ error: "Team management requires an active Growth or Business subscription." }, 403);
     }
+
+    if (action === "my_workspace") {
+      if (!member) return json({ error: "No active team membership was found." }, 403);
+      let assignments: any[] = [];
+      let projects: any[] = [];
+      let comments: any[] = [];
+      if (member.role === "technician") {
+        const { data: assigned, error: assignmentError } = await admin.from("project_assignments")
+          .select("id,project_id,member_id,notes,created_at")
+          .eq("business_id", businessId).eq("member_id", member.id).order("created_at", { ascending: false });
+        if (assignmentError) throw assignmentError;
+        assignments = assigned || [];
+        const projectIds = [...new Set(assignments.map(row => row.project_id))];
+        if (projectIds.length) {
+          const [projectResult, commentResult] = await Promise.all([
+            admin.from("projects").select("id,project_name,status,due_date").eq("business_id", businessId).in("id", projectIds),
+            admin.from("project_comments").select("id,project_id,author_user_id,message,created_at").eq("business_id", businessId).in("project_id", projectIds).order("created_at", { ascending: false }).limit(50)
+          ]);
+          if (projectResult.error) throw projectResult.error;
+          if (commentResult.error) throw commentResult.error;
+          projects = projectResult.data || [];
+          comments = commentResult.data || [];
+        }
+      } else if (member.role === "viewer") {
+        const [projectResult, commentResult] = await Promise.all([
+          admin.from("projects").select("id,project_name,status,due_date").eq("business_id", businessId).order("created_at", { ascending: false }).limit(100),
+          admin.from("project_comments").select("id,project_id,author_user_id,message,created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50)
+        ]);
+        if (projectResult.error) throw projectResult.error;
+        if (commentResult.error) throw commentResult.error;
+        projects = projectResult.data || [];
+        comments = commentResult.data || [];
+      } else {
+        return json({ error: "Use the team management dashboard for your role." }, 400);
+      }
+      return json({ success: true, member, projects, assignments, comments, plan: subscription.plan });
+    }
+
+    if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
 
     if (action === "dashboard") {
       const [members, assignments, projects, comments] = await Promise.all([
