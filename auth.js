@@ -211,6 +211,7 @@ async function setBusinessDetails(business) {
   state.business.name = business.business_name || 'My business';
   state.business.phone = business.phone || '';
   state.business.email = business.email || '';
+  state.business.documentSettings = business.document_settings || state.business.documentSettings || { accent_color: '#2563eb', footer_text: 'Thank you for choosing our business.', logo_url: '', show_business_phone: true, show_business_email: true };
   saveState();
 
   if (!window.loadCloudCustomers) {
