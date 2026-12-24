@@ -142,3 +142,12 @@ TEAM INVITATION REDIRECT FIX (2026-12-25)
 - Updated Edge Function: team-management version 10 (JWT verification remains enabled).
 - Supabase Auth URL Configuration must allow https://fundiflow.pages.dev/** as a redirect URL. This was already required for invitations; confirm it is saved before sending fresh invitations.
 - Cloudflare Pages should publish the new /team/ directory from the repository's main branch. Confirm the deployment in Cloudflare Pages before inviting staff. No invitation was sent and no business data was changed by this update.
+
+
+## Passwordless Team Portal invitation flow (2026-12-25)
+- Team members no longer create or enter a password when opening a new invitation.
+- The owner-generated Supabase one-time invite action link is intended to be shared directly through WhatsApp. Opening it lets Supabase verify the invitation and establish the staff session, after which the Team Portal activates the matching pending membership and opens the workspace.
+- The invite link is a bearer credential: share it only with the intended person. Supabase invite tokens are single-use/expiring; generate a fresh invitation if a link expires or has already been redeemed.
+- Returning staff with an existing session go straight into their Team Portal. The standard email/password sign-in remains as a fallback for existing accounts whose sessions have ended; the invitation path itself requires neither email entry nor password creation.
+- Updated frontend file: team/team.js (commit 4102daaf581b0959edd284e14c5da9f87c56e7e0).
+- This requires Supabase Auth's redirect allowlist to include https://fundiflow.pages.dev/** and Cloudflare Pages to publish /team/. No invitation was sent as part of this code change.
