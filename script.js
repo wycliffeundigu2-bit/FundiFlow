@@ -446,10 +446,10 @@ const subscriptionPlans = [
     price: 0,
     description: 'The essentials for running your business.',
     features: [
-      'First 10 months: unlimited customers',
-      'After the first 10 months: 30 new quotations per month',
-      'After the first 10 months: 30 new invoices per month',
-      'After the first 10 months: 30 new projects per month',
+      'First 10 months: unlimited customers; then 30 new customers per month',
+      'First 10 months: unlimited quotations; then 30 new quotations per month',
+      'First 10 months: unlimited invoices; then 30 new invoices per month',
+      'First 10 months: unlimited projects; then 30 new projects per month',
       'KES 50 adds 30 more entries to one feature until month-end',
       'Invoice balance tracking',
       'Basic reports and data export',
@@ -712,15 +712,18 @@ async function refreshSubscriptionPage() {
     document.getElementById('subscriptionCurrentPlan').textContent =
       subscription.plan || 'Free';
     const isLifetime = subscription.is_lifetime === true;
+    const isFreePlan = String(subscription.plan || 'Free').toLowerCase() === 'free' && !isLifetime;
+    const freeTrial = result.free_trial || {};
+    const trialActive = isFreePlan && freeTrial.active === true;
     document.getElementById('subscriptionBillingStatus').textContent =
-      isLifetime ? 'Lifetime access' : (subscription.status || 'active');
+      isLifetime ? 'Lifetime access' : (trialActive ? '10-month free access' : (subscription.status || 'active'));
     document.getElementById('subscriptionPeriodStart').textContent =
-      subscriptionDate(subscription.current_period_start);
+      trialActive ? subscriptionDate(freeTrial.started_at) : subscriptionDate(subscription.current_period_start);
     document.getElementById('subscriptionPeriodEnd').textContent =
-      isLifetime ? 'No renewal required' : subscriptionDate(subscription.current_period_end);
+      isLifetime ? 'No renewal required' : (trialActive ? subscriptionDate(freeTrial.ends_at) : subscriptionDate(subscription.current_period_end));
     const badge = document.getElementById('subscriptionStatusBadge');
     badge.className = 'subscription-status';
-    badge.textContent = isLifetime ? 'Lifetime' : (subscription.status || 'active');
+    badge.textContent = isLifetime ? 'Lifetime' : (trialActive ? 'Free trial' : (subscription.status || 'active'));
 
     body.replaceChildren();
     if (!result.transactions.length) {
@@ -749,8 +752,11 @@ async function refreshSubscriptionPage() {
       });
     }
 
-    feedback.textContent =
-      'Subscription payments are made through Pochi la Biashara. Your paid plan appears after your M-Pesa transaction reference is verified and approved by FundiFlow.';
+    feedback.textContent = trialActive
+      ? `Your 10-month Free period is active, with ${freeTrial.days_remaining || 0} days remaining. After it ends, the Free plan includes 30 new customers, quotations, invoices and projects per calendar month. KES 50 adds 30 more entries to one feature until month-end after receipt verification.`
+      : (isFreePlan
+        ? 'Your 10-month introductory Free period has ended. Monthly limits now apply: 30 new customers, quotations, invoices and projects per feature. KES 50 adds 30 more entries to one feature until month-end after receipt verification.'
+        : 'Subscription payments are made through Pochi la Biashara. Your paid plan appears after your M-Pesa transaction reference is verified and approved by FundiFlow.');
     if (result.transactions.some(transaction => transaction.status === 'pending') &&
         currentPage === 'subscription' &&
         subscriptionStatusPolls < 30) {
