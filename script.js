@@ -710,7 +710,7 @@ function renderSubscription() {
   return `${heading('Subscription & billing', 'Review plan options and subscription records for this business.')}
     <div class="subscription-page">
       <div id="subscriptionFeedback" class="setup-callout subscription-unavailable" role="status" aria-live="polite">
-        Sandbox integration is prepared locally, but is not active until reviewed, deployed and configured with Supabase Edge Function secrets.
+        Pochi la Biashara subscription payments are recorded here. Pending references remain visible until the FundiFlow administrator verifies or rejects them.
       </div>
 
       <section class="content-card subscription-current" aria-labelledby="currentSubscriptionTitle">
@@ -1116,7 +1116,8 @@ async function refreshSubscriptionPage() {
     badge.textContent = isLifetime ? 'Lifetime' : (trialActive ? 'Free trial' : (subscription.status || 'active'));
 
     body.replaceChildren();
-    if (!result.transactions.length) {
+    const billingHistory = Array.isArray(result.billing_history) ? result.billing_history : [];
+    if (!billingHistory.length) {
       const emptyRow = document.createElement('tr');
       const emptyCell = document.createElement('td');
       emptyCell.colSpan = 6;
@@ -1124,20 +1125,14 @@ async function refreshSubscriptionPage() {
       emptyRow.appendChild(emptyCell);
       body.appendChild(emptyRow);
     } else {
-      result.transactions.forEach(transaction => {
+      billingHistory.forEach(payment => {
         const row = document.createElement('tr');
-        appendBillingCell(row, subscriptionDate(transaction.created_at));
-        appendBillingCell(row, transaction.plan || 'Subscription');
-        appendBillingCell(row, `KES ${Number(transaction.amount || 0).toLocaleString('en-KE')}`);
-        appendBillingCell(row, 'Pochi la Biashara');
-        appendBillingCell(row, transaction.status || 'pending');
-        appendBillingCell(
-          row,
-          transaction.mpesa_receipt_number ||
-            (transaction.status === 'successful'
-              ? 'Not independently verified'
-              : '—')
-        );
+        appendBillingCell(row, subscriptionDate(payment.created_at));
+        appendBillingCell(row, payment.plan || 'Subscription');
+        appendBillingCell(row, `KES ${Number(payment.amount || 0).toLocaleString('en-KE')}`);
+        appendBillingCell(row, payment.source || 'Pochi la Biashara');
+        appendBillingCell(row, payment.status || 'Pending');
+        appendBillingCell(row, payment.receipt_reference || 'Reference not available');
         body.appendChild(row);
       });
     }
@@ -1147,7 +1142,7 @@ async function refreshSubscriptionPage() {
       : (isFreePlan
         ? 'Your 10-month introductory Free period has ended. Monthly limits now apply: 30 new customers, quotations, invoices and projects per feature. KES 50 adds 30 more entries to one feature until month-end after receipt verification.'
         : 'Subscription payments are made through Pochi la Biashara. Your paid plan appears after your M-Pesa transaction reference is verified and approved by FundiFlow.');
-    if (result.transactions.some(transaction => transaction.status === 'pending') &&
+    if (billingHistory.some(payment => String(payment.status || '').toLowerCase() === 'pending') &&
         currentPage === 'subscription' &&
         subscriptionStatusPolls < 30) {
       subscriptionStatusPolls += 1;
