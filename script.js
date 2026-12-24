@@ -427,10 +427,13 @@ function renderList(type) {
       ? `<button class="btn btn-secondary btn-small" data-action="portfolio-from-project:${item.id}">Add to portfolio</button>`
       : '';
     const paymentAction = type === 'invoices' && item.status !== 'Paid' && item.status !== 'Cancelled'
-      ? '<button class="btn btn-secondary btn-small" type="button" disabled aria-label="Payment recording unavailable until verified payment processing is configured" title="Payment recording is unavailable until verified payment processing is configured">Payments unavailable</button>'
+      ? '<button class="btn btn-secondary btn-small" type="button" data-action="review-payments">Review payments</button>'
       : '';
     const sendAction = type === 'quotations' && isShareableQuotation(item)
       ? `<button class="btn btn-secondary btn-small" data-action="send-quotation:${escapeHTML(item.id)}">${item.status === 'Draft' ? 'Send to Customer Portal' : 'Resend to Customer Portal'}</button>`
+      : '';
+    const convertAction = type === 'quotations' && item.status === 'Accepted'
+      ? `<button class="btn btn-primary btn-small" data-action="convert-quotation:${escapeHTML(item.id)}">Create invoice</button>`
       : '';
     const revokeAction = type === 'quotations' &&
       ['Sent', 'Viewed', 'Accepted', 'Rejected', 'Expired'].includes(item.status)
@@ -442,7 +445,7 @@ function renderList(type) {
   : '';
 
 const documentActions = ['quotations','invoices'].includes(type) ? `<button class="btn btn-secondary btn-small" data-action="pdf-document:${type}:${escapeHTML(item.id)}">PDF</button><button class="btn btn-secondary btn-small" data-action="email-document:${type}:${escapeHTML(item.id)}">Email PDF</button>` : '';
-    const actions = `${editAction}${sendAction}${revokeAction}${documentActions}${statusAction}${portfolioAction}${paymentAction}`;
+    const actions = `${editAction}${sendAction}${convertAction}${revokeAction}${documentActions}${statusAction}${portfolioAction}${paymentAction}`;
     const deleteAction = type === 'quotations' && item.status !== 'Draft'
   ? '<span class="quote-locked-tag" title="This interface hides deletion for non-Draft quotations. Backend enforcement is not verified.">Interface locked · backend unverified</span>'
       : `<button class="text-link" data-action="delete:${type}:${item.id}" aria-label="Delete ${escapeHTML(config.singular)}">Delete</button>`;
@@ -1729,6 +1732,42 @@ function nextNumber(type) {
   return `${prefix}-${String(sequence).padStart(4, '0')}`;
 }
 
+async function convertAcceptedQuotationToInvoice(quotationId) {
+  const quotation = state.quotations.find(item => item.id === quotationId);
+  if (!quotation || quotation.status !== 'Accepted') {
+    showToast('Only customer-accepted quotations can be converted to invoices.');
+    return;
+  }
+  const sourceLabel = 'Converted from quotation ' + (quotation.number || quotation.id);
+  const existing = state.invoices.find(invoice =>
+    invoice.customerId === quotation.customerId &&
+    String(invoice.notes || '').includes(sourceLabel)
+  );
+  if (existing) {
+    showToast('This quotation already has an invoice: ' + (existing.number || 'Invoice'));
+    setPage('invoices');
+    return;
+  }
+  try {
+    const invoice = await window.FundiFlowDB.create('invoices', {
+      customerId: quotation.customerId,
+      number: nextNumber('invoices'),
+      title: quotation.title || 'Accepted quotation',
+      amount: Number(quotation.amount || 0),
+      paid: 0,
+      dueDate: '',
+      notes: sourceLabel + '. Review the invoice and set its due date before sending it to the customer.',
+      status: 'Draft'
+    });
+    state.invoices.unshift(invoice);
+    saveState();
+    showToast('Draft invoice created from the accepted quotation. Review it before sending.');
+    setPage('invoices');
+  } catch (error) {
+    showToast(error.message || 'Could not convert the accepted quotation.');
+  }
+}
+
 function quoteMoney(value) {
   const cents = typeof value === 'bigint' ? value : BigInt(value);
   const whole = cents / 100n;
@@ -2619,6 +2658,10 @@ document.addEventListener('click', async event => {
     } else if (action.startsWith('email-document:')) {
       const [, type, id] = action.split(':');
       openDocumentEmailModal(type, id);
+    } else if (action.startsWith('convert-quotation:')) {
+      await convertAcceptedQuotationToInvoice(action.slice('convert-quotation:'.length));
+    } else if (action === 'review-payments') {
+      setPage('settings');
     } else if (action.startsWith('verify-invoice-payment:')) {
       const paymentId = action.slice('verify-invoice-payment:'.length);
       actionElement.disabled = true;
