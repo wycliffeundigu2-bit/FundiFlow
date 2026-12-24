@@ -214,13 +214,11 @@ function displayPortfolio(items) {
   items.forEach(item => {
     const card = document.createElement('article');
     card.className = 'customer-portfolio-card';
-    const photos = Array.isArray(item.image_paths) ? item.image_paths : [];
+    const photos = Array.isArray(item.image_urls) ? item.image_urls : [];
     const image = document.createElement('img');
     image.loading = 'lazy';
     image.alt = item.title || 'Completed project';
-    image.src = photos.length
-      ? window.supabaseClient.storage.from('fundi-portfolio').getPublicUrl(photos[0]).data.publicUrl
-      : '';
+    image.src = Array.isArray(item.image_urls) && item.image_urls.length ? item.image_urls[0] : '';
     card.appendChild(image);
     if (photos.length > 1) {
       const count = document.createElement('span');
