@@ -28,7 +28,7 @@ const toast = document.getElementById('toast');
 const currencyOptions = ['KES', 'USD', 'UGX', 'TZS'];
 const pages = {
   dashboard: 'Overview', customers: 'Customers', quotations: 'Quotations', invoices: 'Invoices',
-  projects: 'Projects', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings', dangerzone: 'Danger Zone'
+  projects: 'Projects', portfolio: 'My Portfolio', expenses: 'Expenses', reports: 'Reports', subscription: 'Subscription', settings: 'Settings', dangerzone: 'Danger Zone'
 };
 
 function saveState() {
@@ -79,6 +79,8 @@ function showToast(message) {
 
 
 let currentPage = 'dashboard';
+let portfolioProjectPrefill = '';
+let portfolioItems = [];
 
 function setPage(page) {
   if (!pages[page]) return;
@@ -407,6 +409,9 @@ function renderList(type) {
     const statusAction = type !== 'quotations' && statusOptions[type]
       ? `<button class="btn btn-secondary btn-small" data-action="status:${type}:${item.id}">Edit status</button>`
       : '';
+    const portfolioAction = type === 'projects' && String(item.status).toLowerCase() === 'completed'
+      ? `<button class="btn btn-secondary btn-small" data-action="portfolio-from-project:${item.id}">Add to portfolio</button>`
+      : '';
     const paymentAction = type === 'invoices' && item.status !== 'Paid' && item.status !== 'Cancelled'
       ? '<button class="btn btn-secondary btn-small" type="button" disabled aria-label="Payment recording unavailable until verified payment processing is configured" title="Payment recording is unavailable until verified payment processing is configured">Payments unavailable</button>'
       : '';
@@ -422,13 +427,147 @@ function renderList(type) {
      <button class="btn btn-secondary btn-small" data-action="portal:${item.id}">Customer link</button>`
   : '';
 
-const actions = `${editAction}${sendAction}${revokeAction}${statusAction}${paymentAction}`;
+const actions = `${editAction}${sendAction}${revokeAction}${statusAction}${portfolioAction}${paymentAction}`;
     const deleteAction = type === 'quotations' && item.status !== 'Draft'
   ? '<span class="quote-locked-tag" title="This interface hides deletion for non-Draft quotations. Backend enforcement is not verified.">Interface locked · backend unverified</span>'
       : `<button class="text-link" data-action="delete:${type}:${item.id}" aria-label="Delete ${escapeHTML(config.singular)}">Delete</button>`;
     return `<tr data-search="${escapeHTML(searchable.toLowerCase())}">${cells}<td class="row-actions">${actions}${deleteAction}</td></tr>`;
   }).join('') : `<tr><td colspan="${config.columns.length + 1}" class="empty-row">No ${config.title.toLowerCase()} yet. Use “Add ${config.singular}” to create your first record.</td></tr>`;
   return `${heading(config.title, config.description, button(`+ Add ${config.singular}`, `new:${type}`))}<section class="content-card"><div class="list-toolbar"><label class="search-box"><input type="search" id="listSearch" placeholder="Search ${config.title.toLowerCase()}" aria-label="Search ${config.title.toLowerCase()}"></label><span class="subtle">${items.length} ${items.length === 1 ? 'record' : 'records'}</span></div><div class="table-wrap"><table class="data-table"><thead><tr>${headers}<th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
+
+function renderPortfolio() {
+  const projectOptions = state.projects.map(project =>
+    `<option value="${escapeHTML(project.id)}">${escapeHTML(project.title)} · ${escapeHTML(project.status)}</option>`
+  ).join('');
+  return `${heading('My Work Portfolio', 'Build trust with a visual record of the work your business delivers.')}
+    <section class="portfolio-intro-panel">
+      <div><span class="portfolio-kicker">YOUR DIGITAL SHOWROOM</span><h2>Show customers what you can build.</h2><p>Upload real project photos, add a short story, and publish the work to your customer portal.</p></div>
+      <div class="portfolio-intro-mark" aria-hidden="true">⌂</div>
+    </section>
+    <section class="content-card portfolio-compose">
+      <div class="panel-header"><div><h2>Publish a project</h2><p>Choose up to six photos for each portfolio post.</p></div><span class="portfolio-counter">01 / SHOWCASE</span></div>
+      <form id="portfolioPostForm" class="portfolio-form">
+        <div class="form-grid">
+          <div class="field"><label for="portfolioTitle">Project title</label><input id="portfolioTitle" name="title" maxlength="120" placeholder="e.g. Modern three-bedroom roof installation" required></div>
+          <div class="field"><label for="portfolioCategory">Work category</label><select id="portfolioCategory" name="category" required><option>General</option><option>Roofing</option><option>Construction</option><option>Plumbing</option><option>Electrical</option><option>Painting</option><option>Flooring & tiling</option><option>Carpentry</option><option>Welding & fabrication</option><option>Renovation</option><option>Landscaping</option></select></div>
+          <div class="field full"><label for="portfolioDescription">Project description</label><textarea id="portfolioDescription" name="description" maxlength="1200" rows="3" placeholder="Describe the work completed, materials used, or the challenge solved."></textarea></div>
+          <div class="field"><label for="portfolioProject">Link to an existing project (optional)</label><select id="portfolioProject" name="project_id"><option value="">Standalone portfolio post</option>${projectOptions}</select></div>
+          <div class="field"><label for="portfolioPhotos">Project photos</label><input id="portfolioPhotos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required><small class="field-hint">JPG, PNG or WebP · up to 6 photos · 8 MB each</small></div>
+        </div>
+        <label class="portfolio-publish-option"><input type="checkbox" name="published" checked><span><strong>Publish to customer links</strong><small>Customers with your FundiFlow link can see this work.</small></span></label>
+        <div class="portfolio-form-actions"><span class="portfolio-form-note">Only photos you choose to publish are shown to customers.</span><button class="btn btn-primary" type="submit">＋ Publish to portfolio</button></div>
+      </form>
+    </section>
+    <section class="portfolio-library-section"><div class="panel-header"><div><h2>Portfolio gallery</h2><p>Manage the work customers can see.</p></div><span class="subtle" id="portfolioCount">Loading…</span></div><div id="portfolioGrid" class="portfolio-grid"><div class="portfolio-loading">Loading your work gallery…</div></div></section>`;
+}
+
+function portfolioPublicUrl(path) {
+  return window.supabaseClient.storage.from('fundi-portfolio').getPublicUrl(path).data.publicUrl;
+}
+
+function renderPortfolioCards(items) {
+  const grid = document.getElementById('portfolioGrid');
+  const count = document.getElementById('portfolioCount');
+  if (!grid || !count) return;
+  count.textContent = `${items.length} ${items.length === 1 ? 'project' : 'projects'}`;
+  if (!items.length) {
+    grid.innerHTML = '<div class="portfolio-empty"><span>⌂</span><h3>Your portfolio starts here</h3><p>Upload photos of your best work. Published projects will appear in the customer showcase.</p></div>';
+    return;
+  }
+  grid.innerHTML = items.map(item => {
+    const photos = (item.image_paths || []).map(path => portfolioPublicUrl(path));
+    return `<article class="portfolio-work-card">
+      <div class="portfolio-work-image"><img src="${escapeHTML(photos[0] || '')}" alt="${escapeHTML(item.title)}" loading="lazy">${photos.length > 1 ? `<span class="portfolio-photo-count">＋${photos.length - 1} photos</span>` : ''}</div>
+      <div class="portfolio-work-body"><div class="portfolio-work-meta"><span>${escapeHTML(item.category)}</span><span class="portfolio-publish-state ${item.published ? 'is-published' : ''}">${item.published ? 'LIVE ON CUSTOMER LINK' : 'HIDDEN'}</span></div><h3>${escapeHTML(item.title)}</h3><p>${escapeHTML(item.description || 'No project description added.')}</p><div class="portfolio-work-actions"><button class="btn btn-secondary btn-small" data-action="portfolio-toggle:${escapeHTML(item.id)}">${item.published ? 'Unpublish' : 'Publish'}</button><button class="text-link" data-action="portfolio-delete:${escapeHTML(item.id)}">Delete post</button></div></div>
+    </article>`;
+  }).join('');
+}
+
+async function loadPortfolio() {
+  const grid = document.getElementById('portfolioGrid');
+  if (!grid || !window.fundiFlowBusinessId) return;
+  try {
+    const { data, error } = await window.supabaseClient.from('portfolio_items').select('*')
+      .eq('business_id', window.fundiFlowBusinessId)
+      .order('display_order', { ascending: true }).order('created_at', { ascending: false });
+    if (error) throw error;
+    portfolioItems = data || [];
+    renderPortfolioCards(portfolioItems);
+  } catch (error) {
+    console.error('Portfolio load failed:', error);
+    grid.innerHTML = '<div class="portfolio-empty"><h3>Portfolio could not load</h3><p>' + escapeHTML(error.message || 'Please refresh and try again.') + '</p></div>';
+  }
+}
+
+async function publishPortfolioPost(form) {
+  const button = form.querySelector('[type="submit"]');
+  const files = Array.from(form.elements.photos.files || []);
+  if (!files.length || files.length > 6) throw new Error('Choose between 1 and 6 project photos.');
+  for (const file of files) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Use JPG, PNG or WebP photos only.');
+    if (file.size > 8 * 1024 * 1024) throw new Error('Each photo must be 8 MB or smaller.');
+  }
+  button.disabled = true;
+  button.textContent = 'Uploading project photos…';
+  const businessId = window.fundiFlowBusinessId;
+  const uploadedPaths = [];
+  try {
+    for (const file of files) {
+      const extension = file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/png' ? 'png' : 'webp';
+      const path = `${businessId}/${crypto.randomUUID()}.${extension}`;
+      const { error } = await window.supabaseClient.storage.from('fundi-portfolio').upload(path, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+      if (error) throw error;
+      uploadedPaths.push(path);
+    }
+    const values = new FormData(form);
+    const { error } = await window.supabaseClient.from('portfolio_items').insert({
+      business_id: businessId,
+      project_id: values.get('project_id') || null,
+      title: String(values.get('title') || '').trim(),
+      category: String(values.get('category') || 'General'),
+      description: String(values.get('description') || '').trim() || null,
+      image_paths: uploadedPaths,
+      published: values.get('published') === 'on'
+    });
+    if (error) throw error;
+    form.reset();
+    showToast('Your work has been added to the portfolio.');
+    await loadPortfolio();
+  } catch (error) {
+    if (uploadedPaths.length) await window.supabaseClient.storage.from('fundi-portfolio').remove(uploadedPaths);
+    throw error;
+  } finally {
+    button.disabled = false;
+    button.textContent = '＋ Publish to portfolio';
+  }
+}
+
+async function togglePortfolioPost(id) {
+  const item = portfolioItems.find(post => post.id === id);
+  if (!item) return;
+  const { error } = await window.supabaseClient.from('portfolio_items')
+    .update({ published: !item.published, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('business_id', window.fundiFlowBusinessId);
+  if (error) throw error;
+  await loadPortfolio();
+  showToast(item.published ? 'Portfolio post hidden from customers.' : 'Portfolio post published to customer links.');
+}
+
+async function deletePortfolioPost(id) {
+  const item = portfolioItems.find(post => post.id === id);
+  if (!item) return;
+  const confirmed = await requestDangerZoneConfirmation('Delete portfolio post?', 'This removes the selected portfolio post and its uploaded photos. It does not delete the linked project or customer records.', 'Delete post');
+  if (!confirmed) return;
+  const { error } = await window.supabaseClient.from('portfolio_items').delete().eq('id', id).eq('business_id', window.fundiFlowBusinessId);
+  if (error) throw error;
+  if (item.image_paths?.length) {
+    const { error: storageError } = await window.supabaseClient.storage.from('fundi-portfolio').remove(item.image_paths);
+    if (storageError) console.warn('Portfolio photos cleanup failed:', storageError);
+  }
+  await loadPortfolio();
+  showToast('Portfolio post deleted.');
 }
 
 function renderReports() {
@@ -705,12 +844,14 @@ function renderPage(page) {
   if (!content) return;
   content.innerHTML = page === 'dashboard' ? renderDashboard()
     : configs[page] ? renderList(page)
+    : page === 'portfolio' ? renderPortfolio()
     : page === 'reports' ? renderReports()
     : page === 'subscription' ? renderSubscription()
     : page === 'settings' ? renderSettings()
     : page === 'dangerzone' ? renderDangerZone()
     : renderDashboard();
   if (page === 'subscription') refreshSubscriptionPage();
+  if (page === 'portfolio') loadPortfolio();
 }
 
 function subscriptionDate(value) {
@@ -1887,6 +2028,23 @@ document.addEventListener('click', async event => {
         renderPage('settings');
         showToast('Payment verified and invoice balance updated.');
       } catch (error) { actionElement.disabled = false; showToast(error.message || 'Could not verify payment.'); }
+    } else if (action.startsWith('portfolio-from-project:')) {
+      portfolioProjectPrefill = action.slice('portfolio-from-project:'.length);
+      const project = state.projects.find(item => item.id === portfolioProjectPrefill);
+      setPage('portfolio');
+      setTimeout(() => {
+        const select = document.getElementById('portfolioProject');
+        const title = document.getElementById('portfolioTitle');
+        if (select) select.value = portfolioProjectPrefill;
+        if (title && project && !title.value) title.value = project.title;
+        document.getElementById('portfolioTitle')?.focus();
+      }, 0);
+    } else if (action.startsWith('portfolio-toggle:')) {
+      try { await togglePortfolioPost(action.slice('portfolio-toggle:'.length)); }
+      catch (error) { showToast(error.message || 'Could not update portfolio post.'); }
+    } else if (action.startsWith('portfolio-delete:')) {
+      try { await deletePortfolioPost(action.slice('portfolio-delete:'.length)); }
+      catch (error) { showToast(error.message || 'Could not delete portfolio post.'); }
     } else if (action.startsWith('subscription-checkout:')) {
       openSubscriptionCheckout(action.slice('subscription-checkout:'.length));
     } else if (action.startsWith('new:')) {
@@ -2062,6 +2220,13 @@ content.addEventListener('input', event => {
 });
 
 content.addEventListener('submit', async event => {
+  if (event.target.id === 'portfolioPostForm') {
+    event.preventDefault();
+    if (!event.target.reportValidity()) return;
+    try { await publishPortfolioPost(event.target); }
+    catch (error) { showToast(error.message || 'Could not publish this portfolio post.'); }
+    return;
+  }
   if (event.target.id === 'founderCodeForm') {
     event.preventDefault();
     await handleFounderCodeRedemption(event.target);
