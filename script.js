@@ -717,11 +717,11 @@ const subscriptionComparison = [
   ['Email delivery', [false, true, true, true]],
   ['Document customisation', [false, true, true, true]],
   ['Team members, roles and collaboration', [false, false, true, true]],
-  ['Team members, staff roles and collaboration', [false, false, true, true]],
   ['Project assignments', [false, false, true, true]],
   ['Advanced insights', [false, false, true, true]],
   ['Expanded management controls', [false, false, false, true]],
-  ['Advanced reports and priority support', [false, false, false, true]]
+  ['Advanced reports', [false, false, false, true]],
+  ['Priority support', [false, false, false, true]]
 ];
 
 function renderSubscription() {
