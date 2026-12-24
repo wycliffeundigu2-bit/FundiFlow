@@ -155,6 +155,33 @@ Deno.serve(async (req) => {
       ));
     }
     const trialActive = Boolean(trialEndsAt && Date.now() < trialEndsAt.getTime());
+    const normalizedPlan = String(subscription?.plan || "Free").toLowerCase();
+    const normalizedStatus = String(subscription?.status || "active").toLowerCase();
+    const lifetime = subscription?.is_lifetime === true;
+    const periodCurrent = !subscription?.current_period_end ||
+      new Date(subscription.current_period_end).getTime() > Date.now();
+    const subscriptionActive = lifetime || (
+      ["active", "trialing"].includes(normalizedStatus) && periodCurrent
+    );
+    const planRank = { free: 0, starter: 1, growth: 2, business: 3 };
+    const rank = subscriptionActive ? (planRank[normalizedPlan] ?? 0) : 0;
+    const entitlements = {
+      professional_pdfs: rank >= 1,
+      email_delivery: rank >= 1,
+      document_customization: rank >= 1,
+      team_management: rank >= 2,
+      project_assignments: rank >= 2,
+      team_collaboration: rank >= 2,
+      advanced_insights: rank >= 2,
+      expanded_management_controls: rank >= 3,
+      advanced_reports: rank >= 3,
+      priority_support: rank >= 3,
+      cloud_sync: true,
+      basic_reports: true,
+      data_export: true,
+      invoice_balance_tracking: true,
+      automated_cloud_backups: false,
+    };
     const freeTrial = {
       started_at: trialStartedAt?.toISOString() || null,
       ends_at: trialEndsAt?.toISOString() || null,
@@ -175,6 +202,7 @@ Deno.serve(async (req) => {
         entitlement_source: "free",
       },
       free_trial: freeTrial,
+      entitlements,
       billing_history: billingHistory,
       transaction_history_warning: submissionsError || transactionsError
         ? "Subscription loaded, but some billing history is temporarily unavailable."
