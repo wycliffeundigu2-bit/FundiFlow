@@ -1,0 +1,234 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS"
+};
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { ...corsHeaders, "Content-Type": "application/json" }
+});
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "POST requests only." }, 405);
+
+  try {
+    const url = Deno.env.get("SUPABASE_URL");
+    const anon = Deno.env.get("SUPABASE_ANON_KEY");
+    const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !anon || !secret) return json({ error: "Team service configuration is missing." }, 500);
+
+    const authorization = req.headers.get("Authorization");
+    if (!authorization?.startsWith("Bearer ")) return json({ error: "Sign in first." }, 401);
+
+    const userClient = createClient(url, anon, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false }
+    });
+    const { data: authData, error: authError } = await userClient.auth.getUser();
+    if (authError || !authData.user) return json({ error: "Your login session is invalid." }, 401);
+
+    const admin = createClient(url, secret, { auth: { persistSession: false } });
+    const body = await req.json();
+    const action = String(body.action || "");
+    const user = authData.user;
+
+    if (action === "activate_invitation") {
+      const email = String(user.email || "").trim().toLowerCase();
+      if (!email) return json({ error: "Your account has no verified email address." }, 400);
+
+      const { data: invitation, error: inviteLookupError } = await admin
+        .from("business_members")
+        .select("id,business_id,user_id,email,status,role")
+        .eq("user_id", user.id)
+        .eq("status", "invited")
+        .maybeSingle();
+
+      if (inviteLookupError) throw inviteLookupError;
+      if (!invitation || invitation.email.toLowerCase() !== email) {
+        return json({ error: "No pending FundiFlow team invitation was found for this account." }, 404);
+      }
+
+      const { data: activated, error: activateError } = await admin
+        .from("business_members")
+        .update({ status: "active", updated_at: new Date().toISOString() })
+        .eq("id", invitation.id)
+        .eq("user_id", user.id)
+        .eq("status", "invited")
+        .select("id,business_id,role")
+        .single();
+
+      if (activateError) throw activateError;
+      const { data: business, error: businessError } = await admin
+        .from("businesses")
+        .select("id,business_name,phone,email,account_status")
+        .eq("id", activated.business_id)
+        .maybeSingle();
+
+      if (businessError || !business) throw businessError || new Error("The invited business no longer exists.");
+      if (business.account_status === "suspended") return json({ error: "This business account is currently suspended." }, 403);
+
+      return json({ success: true, business, member: activated });
+    }
+
+    const businessId = String(body.business_id || "");
+    if (!businessId) return json({ error: "Business ID is required." }, 400);
+
+    const [{ data: business, error: businessError }, { data: member, error: memberError }] = await Promise.all([
+      admin.from("businesses").select("id,owner_id,business_name,account_status").eq("id", businessId).maybeSingle(),
+      admin.from("business_members").select("id,role,status").eq("business_id", businessId).eq("user_id", user.id).eq("status", "active").maybeSingle()
+    ]);
+    if (businessError) throw businessError;
+    if (memberError) throw memberError;
+    if (!business || business.account_status === "suspended") return json({ error: "Business not found or unavailable." }, 404);
+
+    const isOwner = business.owner_id === user.id;
+    const isAdmin = member?.role === "admin";
+    const isManager = member?.role === "manager";
+    if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
+
+    const { data: subscription, error: subscriptionError } = await admin
+      .from("business_subscriptions")
+      .select("plan,status,is_lifetime,current_period_end")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (subscriptionError) throw subscriptionError;
+    const planActive = subscription?.status === "active" &&
+      (subscription?.is_lifetime === true || (subscription?.current_period_end && new Date(subscription.current_period_end).getTime() > Date.now()));
+    if (!planActive || !["Growth", "Business"].includes(subscription?.plan || "")) {
+      return json({ error: "Team management requires an active Growth or Business subscription." }, 403);
+    }
+
+    if (action === "dashboard") {
+      const [members, assignments, projects, comments] = await Promise.all([
+        admin.from("business_members").select("id,email,full_name,role,status,created_at").eq("business_id", businessId).neq("status", "removed").order("created_at", { ascending: false }),
+        admin.from("project_assignments").select("id,project_id,member_id,notes,created_at").eq("business_id", businessId).order("created_at", { ascending: false }),
+        admin.from("projects").select("id,project_name,status,due_date").eq("business_id", businessId).order("created_at", { ascending: false }).limit(100),
+        admin.from("project_comments").select("id,project_id,author_user_id,message,created_at").eq("business_id", businessId).order("created_at", { ascending: false }).limit(50)
+      ]);
+      const failed = [members, assignments, projects, comments].find(result => result.error);
+      if (failed) throw failed.error;
+      return json({
+        success: true,
+        plan: subscription.plan,
+        members: members.data || [],
+        assignments: assignments.data || [],
+        projects: projects.data || [],
+        comments: comments.data || []
+      });
+    }
+
+    if (action === "invite") {
+      if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can invite staff." }, 403);
+      const email = String(body.email || "").trim().toLowerCase();
+      const fullName = String(body.full_name || "").trim();
+      const role = String(body.role || "technician");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid staff email address." }, 400);
+      if (!["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid team role." }, 400);
+
+      const { data: duplicate, error: duplicateError } = await admin
+        .from("business_members").select("id,status").eq("business_id", businessId).ilike("email", email).neq("status", "removed").maybeSingle();
+      if (duplicateError) throw duplicateError;
+      if (duplicate) return json({ error: "This email already belongs to a team member or has a pending invitation." }, 409);
+
+      const { data: invite, error: sendError } = await admin.auth.admin.inviteUserByEmail(email, {
+        data: { full_name: fullName, fundiflow_team_invitation: true }
+      });
+      if (sendError || !invite.user) {
+        console.error("Team invitation email failed:", sendError);
+        return json({ error: sendError?.message || "Could not send the invitation email." }, 400);
+      }
+
+      const { data: saved, error: saveError } = await admin.from("business_members").insert({
+        business_id: businessId,
+        user_id: invite.user.id,
+        email,
+        full_name: fullName || null,
+        role,
+        status: "invited",
+        invited_by: user.id
+      }).select("id,email,full_name,role,status,created_at").single();
+
+      if (saveError) {
+        console.error("Team invitation record failed:", saveError);
+        return json({ error: "Invitation email was sent, but the team record could not be saved. Contact support before sending another invite." }, 500);
+      }
+      return json({ success: true, member: saved, message: "Invitation sent. The staff member must accept the email invitation before accessing this workspace." });
+    }
+
+    if (action === "update_member") {
+      if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can change roles." }, 403);
+      const memberId = String(body.member_id || "");
+      const role = String(body.role || "");
+      if (!memberId || !["admin", "manager", "technician", "viewer"].includes(role)) return json({ error: "Choose a valid member and role." }, 400);
+      const { data: updated, error } = await admin.from("business_members")
+        .update({ role, updated_at: new Date().toISOString() })
+        .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
+        .select("id,email,full_name,role,status").maybeSingle();
+      if (error) throw error;
+      if (!updated) return json({ error: "Team member not found." }, 404);
+      return json({ success: true, member: updated });
+    }
+
+    if (action === "remove_member") {
+      if (!isOwner && !isAdmin) return json({ error: "Only the owner or a team admin can remove staff." }, 403);
+      const memberId = String(body.member_id || "");
+      if (!memberId) return json({ error: "Team member is required." }, 400);
+      const { data: removed, error } = await admin.from("business_members")
+        .update({ status: "removed", updated_at: new Date().toISOString() })
+        .eq("id", memberId).eq("business_id", businessId).neq("status", "removed")
+        .select("id").maybeSingle();
+      if (error) throw error;
+      if (!removed) return json({ error: "Team member not found." }, 404);
+      return json({ success: true, message: "Staff access removed. Their personal login account has not been deleted." });
+    }
+
+    if (action === "assign_project") {
+      if (!isOwner && !isAdmin && !isManager) return json({ error: "You cannot assign projects." }, 403);
+      const projectId = String(body.project_id || "");
+      const memberId = String(body.member_id || "");
+      const notes = String(body.notes || "").trim().slice(0, 1000);
+      const [{ data: project }, { data: target }] = await Promise.all([
+        admin.from("projects").select("id").eq("id", projectId).eq("business_id", businessId).maybeSingle(),
+        admin.from("business_members").select("id").eq("id", memberId).eq("business_id", businessId).eq("status", "active").maybeSingle()
+      ]);
+      if (!project || !target) return json({ error: "Choose a project and an active team member from this business." }, 400);
+      const { data: assignment, error } = await admin.from("project_assignments").upsert({
+        business_id: businessId, project_id: projectId, member_id: memberId, assigned_by: user.id, notes: notes || null
+      }, { onConflict: "project_id,member_id" }).select("id,project_id,member_id,notes,created_at").single();
+      if (error) throw error;
+      return json({ success: true, assignment });
+    }
+
+    if (action === "unassign_project") {
+      if (!isOwner && !isAdmin && !isManager) return json({ error: "You cannot change project assignments." }, 403);
+      const assignmentId = String(body.assignment_id || "");
+      const { data: deleted, error } = await admin.from("project_assignments").delete()
+        .eq("id", assignmentId).eq("business_id", businessId).select("id").maybeSingle();
+      if (error) throw error;
+      if (!deleted) return json({ error: "Assignment not found." }, 404);
+      return json({ success: true });
+    }
+
+    if (action === "add_comment") {
+      const projectId = String(body.project_id || "");
+      const message = String(body.message || "").trim();
+      if (!message || message.length > 3000) return json({ error: "Write a message between 1 and 3000 characters." }, 400);
+      const { data: project } = await admin.from("projects").select("id").eq("id", projectId).eq("business_id", businessId).maybeSingle();
+      if (!project) return json({ error: "Project not found." }, 404);
+      const { data: comment, error } = await admin.from("project_comments").insert({
+        business_id: businessId, project_id: projectId, author_user_id: user.id, message
+      }).select("id,project_id,author_user_id,message,created_at").single();
+      if (error) throw error;
+      return json({ success: true, comment });
+    }
+
+    return json({ error: "Unknown team action." }, 400);
+  } catch (error) {
+    console.error("Team management error:", error);
+    return json({ error: error?.message || "Unexpected team service error." }, 500);
+  }
+});
