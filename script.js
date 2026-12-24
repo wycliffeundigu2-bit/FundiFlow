@@ -1170,10 +1170,15 @@ async function handleTeamForm(form) {
       const phone = normalizeWhatsAppPhone(member.phone);
       if (!phone) throw new Error('This team member has no valid WhatsApp number. Add it in Team access first.');
       whatsappTab = window.open('about:blank', '_blank');
-      await teamRequest('assign_project', values);
-      const assignmentMessage = `Hello ${member.full_name || member.email}, you have been assigned to the FundiFlow project: ${project?.project_name || 'Project'}. ${values.notes ? `Assignment: ${values.notes}. ` : ''}${project?.due_date ? `Due date: ${project.due_date}. ` : ''}Open your dedicated FundiFlow Team Portal to view your assignment and project updates: ${new URL('team/', window.location.href).toString()}`;
+      const assignmentResult = await teamRequest('assign_project', values);
+      // The assignment is saved in Supabase first. The WhatsApp message then opens
+      // the member's Team Portal directly on this project; the portal fetches the
+      // saved assignment when the member opens the link.
+      const teamPortalUrl = new URL('team/', window.location.href);
+      teamPortalUrl.searchParams.set('project', values.project_id);
+      const assignmentMessage = `Hello ${member.full_name || member.email}, you have been assigned to the FundiFlow project: ${project?.project_name || 'Project'}. ${values.notes ? `Assignment: ${values.notes}. ` : ''}${project?.due_date ? `Due date: ${project.due_date}. ` : ''}Your assignment is now available in your FundiFlow Team Portal. Open it here: ${teamPortalUrl.toString()}`;
       openPreparedWhatsApp(whatsappTab, phone, assignmentMessage);
-      showToast('Project assigned. WhatsApp message prepared.');
+      showToast('Project saved to the Team Portal. WhatsApp notification prepared.');
     } else if (form.id === 'teamCommentForm' || form.matches('[data-team-comment-form]')) {
       await teamRequest('add_comment', values);
       showToast('Team update posted.');
