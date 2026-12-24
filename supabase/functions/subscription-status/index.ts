@@ -113,8 +113,22 @@ Deno.serve(async (req) => {
     }
 
     const trialStartedAt = business.created_at ? new Date(business.created_at) : null;
-    const trialEndsAt = trialStartedAt ? new Date(trialStartedAt) : null;
-    if (trialEndsAt) trialEndsAt.setMonth(trialEndsAt.getMonth() + 10);
+    let trialEndsAt: Date | null = null;
+    if (trialStartedAt) {
+      const targetMonth = trialStartedAt.getUTCMonth() + 10;
+      const targetYear = trialStartedAt.getUTCFullYear() + Math.floor(targetMonth / 12);
+      const normalizedMonth = targetMonth % 12;
+      const lastDay = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+      trialEndsAt = new Date(Date.UTC(
+        targetYear,
+        normalizedMonth,
+        Math.min(trialStartedAt.getUTCDate(), lastDay),
+        trialStartedAt.getUTCHours(),
+        trialStartedAt.getUTCMinutes(),
+        trialStartedAt.getUTCSeconds(),
+        trialStartedAt.getUTCMilliseconds(),
+      ));
+    }
     const trialActive = Boolean(trialEndsAt && Date.now() < trialEndsAt.getTime());
     const freeTrial = {
       started_at: trialStartedAt?.toISOString() || null,
