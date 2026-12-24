@@ -94,7 +94,7 @@ function setPage(page) {
     showToast('Your role cannot access business settings.');
     return;
   }
-  if (page === 'team' && !window.fundiFlowCanManageTeam) {
+  if (page === 'team' && !window.fundiFlowCanViewTeam) {
     showToast('Only the owner or a team admin can manage the team.');
     return;
   }
@@ -895,26 +895,43 @@ async function teamRequest(action, extra = {}) {
   return data;
 }
 
+
+function renderMyTeamPage() {
+  const role = teamWorkspace.member?.role || window.fundiFlowRole || 'team member';
+  const isTechnician = role === 'technician';
+  const projects = teamWorkspace.projects || [];
+  const cards = projects.map(project => {
+    const assignment = (teamWorkspace.assignments || []).find(item => item.project_id === project.id);
+    const comments = (teamWorkspace.comments || []).filter(item => item.project_id === project.id);
+    return `<article class="team-project-card">
+      <div class="team-project-head"><div><strong>${teamEsc(project.project_name)}</strong><small>Due ${teamEsc(dateLabel(project.due_date))}</small></div>${statusTag(project.status)}</div>
+      ${assignment?.notes ? `<p class="team-project-note">${teamEsc(assignment.notes)}</p>` : ''}
+      <div class="team-comment-list">${comments.map(comment => `<article class="team-comment"><div><strong>Project update</strong><small>${teamEsc(new Date(comment.created_at).toLocaleString('en-KE'))}</small></div><p>${teamEsc(comment.message)}</p></article>`).join('') || '<p class="empty-row">No updates yet.</p>'}</div>
+      ${isTechnician ? `<form class="team-comment-form" data-team-comment-form><input type="hidden" name="project_id" value="${teamEsc(project.id)}"><label>Post an update<textarea name="message" rows="2" maxlength="3000" required placeholder="Progress, blockers or next steps…"></textarea></label><button class="btn btn-primary" type="submit">Post update</button></form>` : ''}
+    </article>`;
+  }).join('') || '<p class="empty-row">No projects are assigned to you yet. Your manager will see your team availability and can assign work here.</p>';
+  return `${heading('My team workspace', isTechnician ? 'Your assigned projects and team updates.' : 'Read-only project overview for your business.')}
+    <section class="content-card team-section"><div class="panel-header"><div><h2>My role</h2><p>${teamEsc(role)} access · ${projects.length} visible projects</p></div></div><div class="team-project-grid">${cards}</div></section>`;
+}
+
 function renderTeamPage() {
-  if (!window.fundiFlowCanManageTeam) {
-    return `${heading('Team workspace', 'Team administration is available to the business owner and team admins.')}
-      <section class="content-card"><p class="subtle">Your current role does not have permission to manage team members.</p></section>`;
-  }
+  if (!window.fundiFlowCanAssignProjects) return renderMyTeamPage();
+  const canAdminTeam = window.fundiFlowCanManageTeam;
 
   const activeMembers = teamWorkspace.members.filter(member => member.status === 'active');
   const memberRows = teamWorkspace.members.length ? teamWorkspace.members.map(member => `
     <tr>
       <td><strong>${teamEsc(member.full_name || member.email)}</strong><br><small>${teamEsc(member.email)}</small></td>
       <td><span class="team-status ${teamEsc(member.status)}">${teamEsc(member.status)}</span></td>
-      <td>
+      <td>${canAdminTeam ? `
         <form class="team-role-form" data-team-role-form data-member-id="${teamEsc(member.id)}">
           <select name="role" aria-label="Role for ${teamEsc(member.email)}">
             ${['admin','manager','technician','viewer'].map(role => `<option value="${role}" ${member.role === role ? 'selected' : ''}>${role[0].toUpperCase()+role.slice(1)}</option>`).join('')}
           </select>
           <button class="btn btn-secondary btn-small" type="submit">Save</button>
-        </form>
+        </form>` : `<span class="team-status">${teamEsc(member.role)}</span>`}
       </td>
-      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}<br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button></td>
+      <td>${new Date(member.created_at).toLocaleDateString('en-KE')}${canAdminTeam ? `<br><button class="text-link team-remove" type="button" data-team-remove="${teamEsc(member.id)}">Remove access</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="4" class="empty-row">No team members yet. Invite your first staff member above.</td></tr>';
 
   const projectOptions = teamWorkspace.projects.map(project => `<option value="${teamEsc(project.id)}">${teamEsc(project.project_name)}</option>`).join('');
@@ -936,7 +953,7 @@ function renderTeamPage() {
       ${statCard('Pending invitations', teamWorkspace.members.filter(member => member.status === 'invited').length, 'Awaiting email acceptance', '✉')}
       ${statCard('Project assignments', teamWorkspace.assignments.length, 'Allocated team tasks', '▣')}
     </div>
-    <section class="content-card team-section">
+    ${canAdminTeam ? `<section class="content-card team-section">
       <div class="panel-header"><div><h2>Invite a team member</h2><p>They will receive an email invitation to join this business workspace.</p></div></div>
       <form id="teamInviteForm" class="team-form-grid">
         <label>Full name<input name="full_name" maxlength="100" placeholder="Staff member's name"></label>
@@ -945,7 +962,7 @@ function renderTeamPage() {
         <button class="btn btn-primary" type="submit">Send invitation</button>
       </form>
       <p class="team-help">Admins can manage team access. Managers can coordinate projects and operational records. Technicians can view project work and post updates. Viewers have read-only access.</p>
-    </section>
+    </section>` : ''}
     <section class="content-card team-section">
       <div class="panel-header"><div><h2>Team access</h2><p>Change roles as responsibilities evolve. Removed staff lose access without deleting their personal login account.</p></div></div>
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Staff member</th><th>Status</th><th>Role</th><th>Added</th></tr></thead><tbody>${memberRows}</tbody></table></div>
@@ -972,13 +989,10 @@ function renderTeamPage() {
 }
 
 async function loadTeamPage() {
-  if (!window.fundiFlowCanManageTeam) {
-    content.innerHTML = renderTeamPage();
-    return;
-  }
-  content.innerHTML = `${heading('Team management', 'Loading your team workspace…')}<section class="content-card"><p class="subtle">Connecting securely…</p></section>`;
+  if (!window.fundiFlowCanViewTeam) return;
+  content.innerHTML = `${heading('Team workspace', 'Loading your team workspace…')}<section class="content-card"><p class="subtle">Connecting securely…</p></section>`;
   try {
-    teamWorkspace = await teamRequest('dashboard');
+    teamWorkspace = await teamRequest(window.fundiFlowCanAssignProjects ? 'dashboard' : 'my_workspace');
     teamWorkspaceError = '';
     if (currentPage === 'team') content.innerHTML = renderTeamPage();
   } catch (error) {
@@ -1000,7 +1014,7 @@ async function handleTeamForm(form) {
     } else if (form.id === 'teamAssignForm') {
       await teamRequest('assign_project', values);
       showToast('Project assigned to the team member.');
-    } else if (form.id === 'teamCommentForm') {
+    } else if (form.id === 'teamCommentForm' || form.matches('[data-team-comment-form]')) {
       await teamRequest('add_comment', values);
       showToast('Team update posted.');
     } else if (form.matches('[data-team-role-form]')) {
@@ -2609,7 +2623,7 @@ content.addEventListener('submit', async event => {
 
 content.addEventListener('submit', async event => {
   const form = event.target;
-  if (['teamInviteForm','teamAssignForm','teamCommentForm'].includes(form.id) || form.matches('[data-team-role-form]')) {
+  if (['teamInviteForm','teamAssignForm','teamCommentForm'].includes(form.id) || form.matches('[data-team-role-form], [data-team-comment-form]')) {
     event.preventDefault();
     await handleTeamForm(form);
   }
