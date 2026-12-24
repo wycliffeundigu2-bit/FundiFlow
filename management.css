@@ -53,6 +53,12 @@ label { color: var(--muted); font-size: 12px; font-weight: 700; }
 input,textarea { width: 100%; padding: 13px 14px; color: var(--text); background: #080f1e; border: 1px solid var(--line); border-radius: 10px; outline: none; font: inherit; }
 input:focus,textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px #55c8ff18; }
 .signin .primary-button { margin-top: 10px; padding: 13px; }
+select { width:100%; padding:13px 14px; color:var(--text); background:#080f1e; border:1px solid var(--line); border-radius:10px; font:inherit; }
+.report-metrics { margin-top:18px; }
+.report-metrics .metric-card strong { font-size:clamp(20px,2.2vw,28px); }
+.account-plan { display:grid; gap:3px; }
+.account-plan small { color:var(--muted); font-size:10px; }
+.audit-reason { max-width:320px; white-space:normal; overflow-wrap:anywhere; color:var(--muted); }
 .hint { margin-top: 19px !important; font-size: 11px !important; }
 .overview-heading,.panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
 .overview-heading { margin: 28px 0 14px; }
