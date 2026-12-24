@@ -20,6 +20,16 @@ const normalizeWhatsAppPhone = (value: string) => {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : "";
 };
 
+
+const hasGrowthAccess = (subscription: any) => {
+  const status = String(subscription?.status || "").toLowerCase();
+  const periodEnd = subscription?.current_period_end ? new Date(subscription.current_period_end).getTime() : null;
+  return subscription?.is_lifetime === true ||
+    (["Growth", "Business"].includes(subscription?.plan || "") &&
+      ["active", "trialing"].includes(status) &&
+      (periodEnd === null || periodEnd > Date.now()));
+};
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST requests only." }, 405);
@@ -67,10 +77,7 @@ Deno.serve(async (req: Request) => {
         .eq("business_id", invitation.business_id)
         .maybeSingle();
       if (invitationSubscriptionError) throw invitationSubscriptionError;
-      const invitationPlanActive = invitationSubscription?.status === "active" &&
-        ["Growth", "Business"].includes(invitationSubscription?.plan || "") &&
-        (invitationSubscription?.is_lifetime === true ||
-          (invitationSubscription?.current_period_end && new Date(invitationSubscription.current_period_end).getTime() > Date.now()));
+      const invitationPlanActive = hasGrowthAccess(invitationSubscription);
       if (!invitationPlanActive) {
         return json({ error: "This business needs an active Growth or Business subscription before staff access can be activated." }, 403);
       }
@@ -120,10 +127,7 @@ Deno.serve(async (req: Request) => {
         .from("business_subscriptions").select("plan,status,is_lifetime,current_period_end")
         .eq("business_id", businessId).maybeSingle();
       if (collaborationSubscriptionError) throw collaborationSubscriptionError;
-      const collaborationPlanActive = collaborationSubscription?.status === "active" &&
-        ["Growth", "Business"].includes(collaborationSubscription?.plan || "") &&
-        (collaborationSubscription?.is_lifetime === true ||
-          (collaborationSubscription?.current_period_end && new Date(collaborationSubscription.current_period_end).getTime() > Date.now()));
+      const collaborationPlanActive = hasGrowthAccess(collaborationSubscription);
       if (!collaborationPlanActive) return json({ error: "Project collaboration requires an active Growth or Business subscription." }, 403);
       if (!isOwner && !isAdmin && !isManager && member?.role !== "technician") {
         return json({ error: "You do not have permission to post project updates." }, 403);
@@ -151,9 +155,7 @@ Deno.serve(async (req: Request) => {
       .eq("business_id", businessId)
       .maybeSingle();
     if (subscriptionError) throw subscriptionError;
-    const planActive = subscription?.status === "active" &&
-      (subscription?.is_lifetime === true || (subscription?.current_period_end && new Date(subscription.current_period_end).getTime() > Date.now()));
-    if (!planActive || !["Growth", "Business"].includes(subscription?.plan || "")) {
+    if (!hasGrowthAccess(subscription)) {
       return json({ error: "Team management requires an active Growth or Business subscription." }, 403);
     }
 
@@ -192,35 +194,6 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Use the team management dashboard for your role." }, 400);
       }
       return json({ success: true, member, projects, assignments, comments, plan: subscription.plan });
-    }
-
-    if (action === "update_project_status") {
-      if (!isOwner && !isAdmin && !isManager && member?.role !== "technician") {
-        return json({ error: "You do not have permission to update project progress." }, 403);
-      }
-      const projectId = String(body.project_id || "");
-      const status = String(body.status || "");
-      const allowedStatuses = ["Pending", "In Progress", "On Hold", "Completed"];
-      if (!projectId || !allowedStatuses.includes(status)) {
-        return json({ error: "Choose a valid project and status." }, 400);
-      }
-      const { data: project, error: projectError } = await admin.from("projects")
-        .select("id,project_name,status,due_date")
-        .eq("id", projectId).eq("business_id", businessId).maybeSingle();
-      if (projectError) throw projectError;
-      if (!project) return json({ error: "Project not found." }, 404);
-      if (member?.role === "technician") {
-        const { data: assignment, error: assignmentError } = await admin.from("project_assignments")
-          .select("id").eq("business_id", businessId).eq("project_id", projectId)
-          .eq("member_id", member.id).maybeSingle();
-        if (assignmentError) throw assignmentError;
-        if (!assignment) return json({ error: "You can only update projects assigned to you." }, 403);
-      }
-      const { data: updated, error: updateError } = await admin.from("projects")
-        .update({ status }).eq("id", projectId).eq("business_id", businessId)
-        .select("id,project_name,status,due_date").single();
-      if (updateError) throw updateError;
-      return json({ success: true, project: updated });
     }
 
     if (!isOwner && !isAdmin && !isManager) return json({ error: "You do not have permission to manage this team." }, 403);
@@ -265,7 +238,7 @@ Deno.serve(async (req: Request) => {
         type: "invite",
         email,
         options: {
-          redirectTo: "https://fundiflow.pages.dev/team/"
+          redirectTo: "https://fundiflow.pages.dev/"
         }
       });
       if (sendError || !invite?.user || !invite?.properties?.action_link) {
