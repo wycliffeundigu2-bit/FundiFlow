@@ -684,7 +684,6 @@ function renderDangerZone() {
         <p><strong>This keeps your login, business profile and current subscription.</strong> You can start entering records again from a clean workspace.</p>
         <form id="dangerResetForm" class="danger-form">
           <div class="field"><label for="resetConfirmText">Type RESET MY WORKSPACE to confirm</label><input id="resetConfirmText" name="confirmation" autocomplete="off" required></div>
-          <div class="field"><label for="resetPassword">Current account password</label><input id="resetPassword" name="password" type="password" autocomplete="current-password" required></div>
           <button class="btn btn-danger" type="submit">Reset all workspace data</button>
           <p class="danger-feedback" id="resetFeedback" role="status"></p>
         </form>
@@ -696,7 +695,6 @@ function renderDangerZone() {
         <p><strong>You will not be able to sign in again.</strong> This cannot be undone. Founder administrator accounts must be handled separately.</p>
         <form id="dangerDeleteForm" class="danger-form">
           <div class="field"><label for="deleteConfirmText">Type DELETE MY ACCOUNT to confirm</label><input id="deleteConfirmText" name="confirmation" autocomplete="off" required></div>
-          <div class="field"><label for="deletePassword">Current account password</label><input id="deletePassword" name="password" type="password" autocomplete="current-password" required></div>
           <button class="btn btn-danger" type="submit">Permanently delete my account</button>
           <p class="danger-feedback" id="deleteFeedback" role="status"></p>
         </form>
@@ -2160,14 +2158,36 @@ window.loadCloudCustomers = async function () {
 
 };
 
-// Danger Zone actions require an exact typed phrase and a fresh password check.
+// Ask for the current password in a FundiFlow modal, not an inline Danger Zone field.
+function requestDangerZonePassword(actionLabel) {
+  return new Promise((resolve, reject) => {
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="dangerPasswordTitle">
+        <div class="modal-head"><div><span class="eyebrow">SECURITY CHECK</span><h2 id="dangerPasswordTitle">Confirm your identity</h2><p>Enter your current FundiFlow password to ${escapeHTML(actionLabel)}.</p></div><button class="modal-close" type="button" data-danger-password-cancel aria-label="Close">×</button></div>
+        <form id="dangerPasswordForm">
+          <div class="field"><label for="dangerPasswordInput">Current password</label><input id="dangerPasswordInput" name="password" type="password" autocomplete="current-password" required autofocus></div>
+          <p id="dangerPasswordError" class="billing-feedback" role="status" aria-live="polite"></p>
+          <div class="modal-actions"><button class="btn btn-secondary" type="button" data-danger-password-cancel>Cancel</button><button class="btn btn-danger" type="submit">Continue</button></div>
+        </form>
+      </section></div>`;
+    const form = modalRoot.querySelector('#dangerPasswordForm');
+    const input = modalRoot.querySelector('#dangerPasswordInput');
+    const close = () => { modalRoot.innerHTML = ''; reject(new Error('Action cancelled. No data was changed.')); };
+    modalRoot.querySelectorAll('[data-danger-password-cancel]').forEach(button => button.addEventListener('click', close, { once: true }));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const password = input.value;
+      modalRoot.innerHTML = '';
+      resolve(password);
+    }, { once: true });
+    input.focus();
+  });
+}
+
 async function verifyDangerZonePassword(password) {
   const { data: userResult, error: userError } = await window.supabaseClient.auth.getUser();
   if (userError || !userResult?.user?.email) throw new Error('Could not verify the signed-in account. Please sign in again.');
-  const { error } = await window.supabaseClient.auth.signInWithPassword({
-    email: userResult.user.email,
-    password
-  });
+  const { error } = await window.supabaseClient.auth.signInWithPassword({ email: userResult.user.email, password });
   if (error) throw new Error('The password is incorrect. No data was changed.');
 }
 
@@ -2185,7 +2205,7 @@ content.addEventListener('submit', async event => {
     button.disabled = true;
     feedback.textContent = 'Verifying your password…';
     try {
-      await verifyDangerZonePassword(values.get('password'));
+      await verifyDangerZonePassword(await requestDangerZonePassword('reset your workspace'));
       feedback.textContent = 'Resetting your workspace…';
       await window.FundiFlowDB.resetMyWorkspace();
       showToast('Workspace reset. Your business profile and subscription are intact.');
@@ -2213,7 +2233,7 @@ content.addEventListener('submit', async event => {
     button.disabled = true;
     feedback.textContent = 'Verifying your password…';
     try {
-      await verifyDangerZonePassword(values.get('password'));
+      await verifyDangerZonePassword(await requestDangerZonePassword('permanently delete your account'));
       feedback.textContent = 'Permanently deleting your business and login account…';
       const { data, error } = await window.supabaseClient.functions.invoke('delete-fundi-account', { body: { confirmation: 'DELETE MY ACCOUNT' } });
       if (error) {
