@@ -1,0 +1,19 @@
+{
+  "name": "FundiFlow",
+  "short_name": "FundiFlow",
+  "description": "Business workspace for fundis and contractors.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#05070c",
+  "theme_color": "#071b46",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/assets/fundiflow-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
