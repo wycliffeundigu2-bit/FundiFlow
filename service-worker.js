@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fundiflow-shell-v2';
+const CACHE_NAME = 'fundiflow-shell-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
