@@ -92,3 +92,42 @@ img { max-width:100%; }
   .user-chip { width:100%; flex-wrap:wrap; }
   .hero { min-height:150px; padding:22px 20px; }
 }
+
+/* Founder Command Centre finish */
+.metric-card {
+  position:relative;
+  overflow:hidden;
+  border-radius:18px;
+  box-shadow:0 16px 40px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035);
+}
+.metric-card:after {
+  position:absolute;
+  inset:auto -32px -58px auto;
+  width:138px;
+  height:138px;
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:50%;
+  box-shadow:0 0 0 18px rgba(255,255,255,.018),0 0 0 38px rgba(255,255,255,.012);
+  content:"";
+  pointer-events:none;
+}
+.metric-card strong { font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
+.chart-panel,.revenue-panel { border-radius:20px; }
+.chart-placeholder,.revenue-chart { min-height:220px; }
+.table-wrap { scrollbar-width:thin; scrollbar-color:rgba(85,200,255,.35) transparent; }
+#businessAccounts,#subscriptionPayments,#featurePayments,#invoiceReportTable,#auditLogTable {
+  border:1px solid var(--line);
+  border-radius:13px;
+}
+#dashboard > .panel { margin-top:18px; }
+#dashboard .panel-heading { gap:16px; }
+.system-status { border-radius:999px; }
+@media(max-width:760px) {
+  .overview-heading { align-items:flex-start; flex-direction:column; gap:10px; }
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .metric-card { min-width:0; }
+  .metric-card strong { overflow-wrap:anywhere; font-size:clamp(20px,6vw,27px); }
+}
+@media(max-width:420px) {
+  .metrics { grid-template-columns:1fr; }
+}
