@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fundiflow-shell-v1';
+const CACHE_NAME = 'fundiflow-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   '/customer-portal.html',
   '/manifest.webmanifest',
   '/aurora.css',
+  '/professional.css',
   '/styles.css',
   '/quotation-builder.css',
   '/portal.css',
