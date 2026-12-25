@@ -67,3 +67,28 @@ img { max-width:100%; }
   :root { scroll-behavior:auto; }
   *,*:before,*:after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+/* Dedicated Team Portal finish */
+.team-portal .hero,.hero {
+  border-color:rgba(85,214,232,.25);
+  background:linear-gradient(118deg,rgba(20,112,139,.20),rgba(109,79,180,.13) 58%,rgba(13,26,43,.92));
+  box-shadow:0 22px 58px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.04);
+}
+.project-card,.update-item,.update-form,.section {
+  border-color:rgba(157,190,224,.17);
+  box-shadow:0 14px 38px rgba(0,0,0,.15),inset 0 1px rgba(255,255,255,.025);
+}
+.project-card { transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease; }
+.project-card:hover { transform:translateY(-3px); border-color:rgba(85,214,232,.38); box-shadow:0 20px 42px rgba(0,0,0,.22); }
+.nav-item { min-height:44px; transition:background .18s ease,color .18s ease,transform .18s ease; }
+.nav-item.active { box-shadow:inset 3px 0 0 var(--cyan); }
+.primary,.mini-button,.signout { transition:transform .18s ease,filter .18s ease,border-color .18s ease; }
+.primary:hover,.mini-button:hover { filter:brightness(1.09); transform:translateY(-1px); }
+.project-grid { align-items:stretch; }
+.update-form textarea { min-height:110px; resize:vertical; }
+@media(max-width:760px) {
+  .main { padding:18px 14px 24px; }
+  .topbar { align-items:flex-start; flex-direction:column; gap:13px; }
+  .user-chip { width:100%; flex-wrap:wrap; }
+  .hero { min-height:150px; padding:22px 20px; }
+}
