@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b2b55"/><stop offset="1" stop-color="#07152f"/></linearGradient><linearGradient id="roof" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#55d6e8"/><stop offset="1" stop-color="#1683bd"/></linearGradient></defs>
-<rect x="3" y="3" width="122" height="122" rx="27" fill="url(#bg)"/>
-<path d="M20 55 63 23l45 32" fill="none" stroke="url(#roof)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M31 54v48h66V54L64 31Z" fill="#f4f8ff"/>
-<path d="M45 66h13v13H45zm25 0h13v13H70zM57 86h15v16H57z" fill="#12345c"/>
-<path d="M24 105c22 7 48 7 78-3" fill="none" stroke="#ff9d42" stroke-width="7" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="FundiFlow architectural F mark"><defs><linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d8b4fe"/><stop offset=".48" stop-color="#a855f7"/><stop offset="1" stop-color="#6a0dad"/></linearGradient><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#24103d"/><stop offset="1" stop-color="#0b0b1a"/></linearGradient></defs><rect x="3" y="3" width="122" height="122" rx="27" fill="url(#g)" stroke="#8b35d5" stroke-width="2"/><path d="M25 93 48 29l18-12v30l-12 8-10 27 34-20V39l17-11v31l-17 11v26l-18 12V81Z" fill="url(#p)"/><path d="M65 47 100 28v18L65 66Z" fill="#f8f7ff"/><path d="M65 68 100 50v17L65 85Z" fill="#c084fc"/><path d="M17 105c27-4 54-14 91-31" fill="none" stroke="#d8b4fe" stroke-width="3" stroke-linecap="round"/><path d="M23 111h78" stroke="#6a0dad" stroke-width="2" opacity=".7"/></svg>
