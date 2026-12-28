@@ -75,3 +75,27 @@ h1,h2,h3,h4,.brand-name,.page-heading h1,.stat-value,.panel-header h2,.welcome h
 .portfolio-intro-mark{border-color:rgba(192,132,252,.35)!important;background:rgba(106,13,173,.13)!important;color:#d8b4fe!important}
 @media(max-width:650px){.auth-screen{padding:20px 14px!important;background-position:62% center!important}.auth-card{padding:25px 21px!important}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+.auth-hero-copy{display:grid;gap:7px;margin:0 0 19px;padding:13px 15px;border:1px solid rgba(192,132,252,.2);border-left:3px solid #a855f7;border-radius:11px;background:linear-gradient(100deg,rgba(106,13,173,.18),rgba(168,85,247,.04))}
+.auth-hero-copy span{color:#c084fc;font-size:9px;font-weight:800;letter-spacing:.16em}
+.auth-hero-copy strong{color:#fff;font:800 19px Montserrat,Inter,sans-serif;letter-spacing:-.04em}
+:root{--blue:#a855f7}
+.metric-blue,.metric-violet{color:#c084fc!important}
+.metric-amber{color:#e6b4ff!important}
+.metric-green{color:#53d6a0!important}
+.chart-tag{color:#c084fc!important;border-color:rgba(192,132,252,.25)!important}
+.system-status{color:#53d6a0!important;border-color:rgba(83,214,160,.25)!important}
+.primary-button{background:linear-gradient(115deg,#6a0dad,#a855f7)!important;color:#fff!important}
+.team-section,.team-project-card,.team-comment,.business-card,.secure-note{border-color:rgba(168,85,247,.2)!important}
+.team-section,.team-project-card{background:linear-gradient(145deg,#17142c,#111126)!important}
+.team-plan-label,.team-status.active,.live-pill{color:#c084fc!important}
+.team-status.active{background:rgba(168,85,247,.12)!important}
+.team-project-note{border-left-color:#a855f7!important;background:rgba(106,13,173,.08)!important}
+.team-form-grid input:focus,.team-form-grid select:focus,.team-role-form select:focus{border-color:#a855f7!important}
+.team .hero,.hero{border-color:rgba(168,85,247,.24)!important}
+.portal-header{border-color:var(--line)!important}
+.portal-body .card,.portal-body .section{border-color:var(--line)!important}
+.portal-body .welcome .eyebrow,.portfolio-public-eyebrow{color:#c084fc!important}
+.portal-body .card:after{background:rgba(168,85,247,.12)!important}
+.management .metric-card{border-color:var(--line)!important}
+@media(max-width:650px){.auth-hero-copy strong{font-size:17px}}
