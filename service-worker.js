@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fundiflow-shell-v3';
+const CACHE_NAME = 'fundiflow-shell-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,7 +7,7 @@ const APP_SHELL = [
   '/customer-portal.html',
   '/manifest.webmanifest',
   '/aurora.css',
-  '/professional.css',
+  '/professional.css',\n  '/brand.css',
   '/styles.css',
   '/quotation-builder.css',
   '/portal.css',
@@ -18,7 +18,7 @@ const APP_SHELL = [
   '/script.js',
   '/auth.js',
   '/team/team.js',
-  '/assets/fundiflow-logo.svg'
+  '/assets/fundiflow-logo.svg',\n  '/assets/fundiflow-hero.svg'
 ];
 
 self.addEventListener('install', event => {
@@ -59,7 +59,7 @@ self.addEventListener('fetch', event => {
         const pathFallback = await cache.match(url.pathname);
         if (pathFallback) return pathFallback;
         return new Response(
-          '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071b46"><title>FundiFlow offline</title><body style="margin:0;padding:12vh 8vw;background:#07111f;color:#edf5ff;font:16px system-ui"><h1>You are offline</h1><p>FundiFlow needs an internet connection to securely load your live business data. Reconnect and refresh to continue.</p></body></html>',
+          '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#6a0dad"><title>FundiFlow offline</title><body style="margin:0;padding:12vh 8vw;background:#0b0b1a;color:#f8f7ff;font:16px system-ui"><h1>You are offline</h1><p>FundiFlow needs an internet connection to securely load your live business data. Reconnect and refresh to continue.</p></body></html>',
           { headers: { 'Content-Type': 'text/html; charset=utf-8' }, status: 503 }
         );
       }
