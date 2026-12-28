@@ -1,0 +1,77 @@
+/* FundiFlow brand system — Architectural Purple */
+:root{
+  --bg:#0b0b1a;--surface:#111126;--card:#15152d;--card-raised:#1d1b3b;
+  --text:#f8f7ff;--muted:#b7b2ca;--subtle:#89839f;
+  --line:rgba(168,85,247,.17);--line-strong:rgba(168,85,247,.34);
+  --purple:#6a0dad;--violet:#8b35d5;--lavender:#c084fc;
+  --cyan:#a855f7;--teal:#b76cf4;--success:#35c98a;--warning:#f2b45f;--danger:#f16c83;
+  --shadow:0 20px 55px rgba(0,0,0,.34);--glow:0 0 30px rgba(139,53,213,.13);--radius:16px;
+  font-family:Inter,'Segoe UI',sans-serif;
+}
+:root[data-theme="light"]{
+ --bg:#f5f3fa;--surface:#fff;--card:#fff;--card-raised:#f0eafa;
+ --text:#211a30;--muted:#665d76;--subtle:#877f95;
+ --line:rgba(106,13,173,.12);--line-strong:rgba(106,13,173,.24);
+ --purple:#6a0dad;--violet:#8133c2;--lavender:#6a0dad;
+ --cyan:#8b35d5;--teal:#9b4bd3;--success:#16845b;--warning:#9a620b;--danger:#bd4058;
+ --shadow:0 16px 42px rgba(50,24,76,.09);--glow:0 0 22px rgba(139,53,213,.08);
+}
+body{
+ background:radial-gradient(ellipse at 88% -10%,rgba(106,13,173,.19),transparent 38%),
+ radial-gradient(ellipse at 8% 80%,rgba(168,85,247,.08),transparent 30%),var(--bg);
+ font-family:Inter,'Segoe UI',sans-serif;
+}
+h1,h2,h3,h4,.brand-name,.page-heading h1,.stat-value,.panel-header h2,.welcome h2,.section h3{
+ font-family:Montserrat,Inter,'Segoe UI',sans-serif;
+}
+.brand-mark{display:flex!important;align-items:center;justify-content:center;overflow:hidden;
+ border:1px solid rgba(192,132,252,.45)!important;border-radius:12px!important;
+ background:linear-gradient(145deg,#20103b,#0b0b1a 68%)!important;
+ box-shadow:0 7px 24px rgba(106,13,173,.25)!important}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain;padding:3px}
+.brand-name span,.brand>span:last-child>span{color:#b66af0!important}
+.btn-primary,.primary-button,.primary{background:linear-gradient(115deg,#6a0dad,#a855f7)!important;color:#fff!important;
+ border-color:rgba(192,132,252,.38)!important;box-shadow:0 8px 24px rgba(106,13,173,.24)!important}
+.btn-primary:hover,.primary-button:hover,.primary:hover{box-shadow:0 10px 30px rgba(168,85,247,.32)!important}
+.nav-link.active{border-color:rgba(168,85,247,.28)!important;background:linear-gradient(100deg,rgba(106,13,173,.2),rgba(168,85,247,.09))!important}
+.nav-icon,.stat-icon,.quick-icon{color:#c084fc!important}
+.stat-card:before{background:linear-gradient(90deg,transparent,#6a0dad,#c084fc,transparent)!important}
+.stat-card:after{background:rgba(168,85,247,.07)!important}
+.bar.primary{background:linear-gradient(180deg,#c084fc,#6a0dad)!important;box-shadow:0 0 16px rgba(168,85,247,.18)!important}
+.bar.billed{background:linear-gradient(180deg,#a855f7,#6a0dad)!important}
+.chart-legend i{background:#a855f7!important;box-shadow:0 0 8px rgba(168,85,247,.35)!important}
+.chart-legend .legend-billed{background:#d8b4fe!important}
+.auth-screen{position:relative;isolation:isolate;overflow:hidden;
+ background:linear-gradient(90deg,rgba(8,7,20,.92),rgba(12,7,26,.78)),url('assets/fundiflow-hero.svg') center/cover no-repeat!important}
+.auth-screen:before{content:"";position:absolute;z-index:-1;inset:0;
+ background:radial-gradient(ellipse at 76% 48%,rgba(168,85,247,.24),transparent 42%),
+ linear-gradient(0deg,rgba(8,7,20,.28),transparent 55%);pointer-events:none}
+.auth-card{position:relative;overflow:hidden;border-color:rgba(192,132,252,.25)!important;
+ background:rgba(13,11,29,.88)!important;box-shadow:0 28px 90px rgba(0,0,0,.48),0 0 55px rgba(106,13,173,.13)!important;backdrop-filter:blur(22px)}
+.auth-card:before{content:"";position:absolute;top:0;left:8%;right:8%;height:2px;background:linear-gradient(90deg,transparent,#a855f7,#e9d5ff,transparent)}
+.auth-card h1{letter-spacing:-.04em}
+.auth-brand{margin-bottom:24px!important}
+.auth-brand .brand-mark{width:48px!important;height:48px!important}
+.auth-card #authDescription{color:#c4bdd4}
+.auth-submit{min-height:48px!important;border-radius:12px!important}
+.theme-toggle{border-color:var(--line-strong)!important}
+.notice{border-color:rgba(168,85,247,.22)!important;background:rgba(106,13,173,.07)!important}
+.notice-icon{color:#d8b4fe!important;background:rgba(168,85,247,.17)!important}
+.help-card{background:linear-gradient(145deg,rgba(106,13,173,.13),rgba(168,85,247,.06))!important}
+.mobile-quick-actions,.portfolio-intro-panel{border-color:rgba(168,85,247,.27)!important;
+ background-color:#100d22!important;background-image:
+ linear-gradient(rgba(168,85,247,.045) 1px,transparent 1px),
+ linear-gradient(90deg,rgba(168,85,247,.045) 1px,transparent 1px),
+ linear-gradient(145deg,#17102b,#0d0b1b 62%,#1a1030)!important}
+.mobile-quick-actions:after{background:linear-gradient(90deg,#6a0dad,#c084fc)!important}
+.mobile-quick-actions .panel-header>div:before,.portfolio-kicker,.portfolio-counter{color:#c084fc!important}
+.mobile-quick-list .quick-action{border-color:rgba(192,132,252,.2)!important;background:linear-gradient(150deg,#21163b,#120f25)!important}
+.mobile-quick-list .quick-icon{border-color:rgba(192,132,252,.3)!important;background:rgba(106,13,173,.16)!important;color:#d8b4fe!important}
+.portfolio-intro-panel{background-image:
+ linear-gradient(rgba(168,85,247,.045) 1px,transparent 1px),
+ linear-gradient(90deg,rgba(168,85,247,.045) 1px,transparent 1px),
+ linear-gradient(120deg,#170e2b,#110d20 58%,#211039)!important}
+.portfolio-intro-panel:after{border-color:rgba(168,85,247,.2)!important}
+.portfolio-intro-mark{border-color:rgba(192,132,252,.35)!important;background:rgba(106,13,173,.13)!important;color:#d8b4fe!important}
+@media(max-width:650px){.auth-screen{padding:20px 14px!important;background-position:62% center!important}.auth-card{padding:25px 21px!important}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
